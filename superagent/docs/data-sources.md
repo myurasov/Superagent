@@ -123,7 +123,7 @@ These do not feed personal-life data into Superagent, but they are useful worksp
 - **Harvests**: bank, credit-card, brokerage, and mortgage transactions; balances; account metadata.
 - **Writes to**:
   - `_memory/transactions.yaml` (canonical normalized target).
-  - `_memory/accounts-index.yaml.<acct>` balances.
+  - `_memory/account-balances.yaml` (each account's balance, available balance and their date as the feed last reported them, one row per account) and `_memory/account-balances.history.jsonl` (one line per change). No extra request; a balance that moved is no change event.
   - `_memory/watchlist-state.yaml` (`simplefin` row: `last_harvest`, `last_harvest_result`, `calls_today`).
   - `_memory/ingestion-log.yaml` (per-run rows).
 - **Reads / cross-links**: `accounts-index.yaml.<acct>.simplefin_account_id` — set this field on each account row to its SimpleFin account UUID so the reconciler can join transactions to bills' `pay_from_account` (`harvest --id simplefin --dry-run` lists the feed's accounts without writing).

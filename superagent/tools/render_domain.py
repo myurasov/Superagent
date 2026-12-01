@@ -94,7 +94,7 @@ def render_financial_balances(workspace: Path) -> str:
 
     # No live balance is stored on accounts-index rows (those are user-facing
     # entity rows). Surface a structural summary instead: counts by kind +
-    # institutions covered, with a pointer at the simplefin source.
+    # institutions covered, with a pointer at the file the feed's balances are in.
     counts: dict[str, int] = defaultdict(int)
     insts: set[str] = set()
     sf_linked = 0
@@ -118,9 +118,9 @@ def render_financial_balances(workspace: Path) -> str:
         f"{k}={v}" for k, v in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
     ) + ".")
     lines.append(f"- **SimpleFin-linked accounts**: {sf_linked} of {len(accounts)}. "
-                 "Live balances are pulled by the simplefin ingestor and cached in "
-                 "`_memory/transactions.yaml`; per-account balance is NOT stored in "
-                 "`accounts-index.yaml`.")
+                 "Each account's balance, as the SimpleFIN feed last reported it, is in "
+                 "`_memory/account-balances.yaml` (its history beside it); "
+                 "`accounts-index.yaml` rows carry no balance.")
     return "\n".join(lines)
 
 

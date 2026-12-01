@@ -226,7 +226,8 @@ def test_simplefin_pack_defaults_daily_automatic_budgeted(framework_dir: Path) -
     assert "handler" not in data["harvest"], "folder-default handler.py is canonical"
     assert (framework_dir / "watchers" / "simplefin" / "handler.py").is_file()
     assert (framework_dir / "watchers" / "simplefin" / "claim.py").is_file()
-    assert set(data["harvest"]["writes"]) == {"transactions.yaml", "accounts-index.yaml"}
+    assert set(data["harvest"]["writes"]) == {"transactions.yaml", "account-balances.yaml"}, (
+        "the handler keeps balances in a file of its own and only reads the accounts index")
     assert data["probe"]["kind"] == "file_exists"
     assert data["probe"]["path"] == "_memory/sensitive/simplefin-credentials.yaml"
     assert data["auth"] == {"kind": "basic",

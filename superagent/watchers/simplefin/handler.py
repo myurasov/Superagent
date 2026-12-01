@@ -4,7 +4,8 @@
 """SimpleFin Bridge ingestor.
 
 Pulls bank / credit-card / brokerage transactions from SimpleFin Bridge
-(https://beta-bridge.simplefin.org/) into `_memory/transactions.yaml`.
+(https://beta-bridge.simplefin.org/) into `_memory/transactions.yaml`, and
+keeps each account's balance in `_memory/account-balances.yaml`.
 
 The long-lived Access URL is generated once by claiming a setup token
 (see `superagent/watchers/simplefin/claim.py`) and lives in
@@ -55,6 +56,21 @@ registry row, or `--stale-pending-days` for the local reconcile CLI)
 with `stale_pending: true`. The row is kept verbatim — the flag only tells
 window-based consumers (`reconcile_transactions`, expense totals) to skip
 it, the same way they skip `superseded_by` rows.
+
+Balances. Every account of an `/accounts` answer carries its balance, its
+available balance and the time they became what they are, so keeping them
+costs no request. `store_balances` writes the current figures to
+`_memory/account-balances.yaml`: one row per account of the feed, keyed by
+the feed's account id, replaced at every pull, with `seen_at` saying when
+the feed last reported the account. A row names the `accounts-index.yaml`
+row whose `simplefin_account_id` is that id, when there is one; that file is
+only read. Each time a balance, an available balance or their date differs
+from the stored row, one line goes to the append-only sibling
+`_memory/account-balances.history.jsonl`, in the audit-trail row shape
+(`tools/audit.py`), so a trend can be read from it. Both files are written
+with mode 600. A balance is not part of the run's delta (`items_inserted`,
+`items_updated`): a balance that moved raises no change event and tells no
+agent. The counts go to the run's `destination_summary`.
 """
 from __future__ import annotations
 
@@ -63,6 +79,7 @@ import base64
 import contextlib
 import datetime as dt
 import json
+import os
 import re
 import sys
 import time
@@ -91,6 +108,28 @@ RECONCILE_WINDOW_DAYS = 7  # +/- days between orphan transacted_at and twin date
 RECONCILE_TOKEN_OVERLAP = 0.6  # min shared-token ratio for a fuzzy text match.
 RECONCILE_AMOUNT_TOLERANCE = 1.00  # max absolute amount delta (same sign) for a twin.
 DEFAULT_STALE_PENDING_DAYS = 14  # orphan age (by transacted_at) before stale_pending.
+BALANCES_PATH = Path("_memory/account-balances.yaml")
+BALANCES_HISTORY_PATH = Path("_memory/account-balances.history.jsonl")
+ACCOUNTS_INDEX_PATH = Path("_memory/accounts-index.yaml")
+#: What a history line is written for: one of these differs from the stored row.
+BALANCE_FIELDS = ("balance", "available_balance", "balance_date")
+BALANCES_HEADER = """\
+# [Do not change manually — managed by Superagent]
+# Superagent memory: the balance of each account as a bank feed last reported it.
+# Written by the feed's watcher pack at every pull (superagent/watchers/simplefin).
+# One row per account of the feed:
+#   account_id         the feed's own id of the account (the row's key)
+#   source             the feed that reported it
+#   account            the id of the accounts-index.yaml row linked to it, or null
+#   name, institution  as the feed names them
+#   currency           ISO 4217, or the URL of a custom currency
+#   balance            the balance as of balance_date
+#   available_balance  the available balance, or null when the feed sends none
+#   balance_date       when the figures became what they are (ISO 8601, UTC)
+#   seen_at            when the feed last reported this account
+# Every change of a figure is one line in account-balances.history.jsonl.
+# Sensitive: personal financial data.
+"""
 
 
 def split_access_url(access_url: str) -> tuple[str, str, str]:
@@ -146,6 +185,43 @@ def unix_to_iso_date(ts: Any) -> str:
     if ts is None:
         return ""
     return dt.datetime.fromtimestamp(int(ts), tz=dt.UTC).strftime("%Y-%m-%d")
+
+
+def unix_to_iso_datetime(ts: Any) -> str | None:
+    """A SimpleFin timestamp as an ISO 8601 UTC datetime; None when absent or unreadable."""
+    if ts in (None, "", 0, "0"):
+        return None
+    try:
+        return dt.datetime.fromtimestamp(int(ts), tz=dt.UTC).isoformat(timespec="seconds")
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None
+
+
+def balance_row(acc: dict[str, Any], institution: str, seen_at: str) -> dict[str, Any] | None:
+    """One account of an `/accounts` answer as a balance row; None when it carries no readable balance."""
+    acc_id = acc.get("id")
+    if not acc_id or acc.get("balance") in (None, ""):
+        return None
+    try:
+        balance = parse_amount(acc.get("balance"))
+    except (TypeError, ValueError):
+        return None
+    available: float | None = None
+    if acc.get("available-balance") not in (None, ""):
+        with contextlib.suppress(TypeError, ValueError):
+            available = parse_amount(acc.get("available-balance"))
+    return {
+        "account_id": str(acc_id),
+        "source": "simplefin",
+        "account": None,
+        "name": str(acc.get("name") or "").strip(),
+        "institution": institution,
+        "currency": acc.get("currency") or "USD",
+        "balance": balance,
+        "available_balance": available,
+        "balance_date": unix_to_iso_datetime(acc.get("balance-date")),
+        "seen_at": seen_at,
+    }
 
 
 class SimpleFinIngestor(IngestorBase):
@@ -229,6 +305,7 @@ class SimpleFinIngestor(IngestorBase):
         all_txns: list[dict[str, Any]] = []
         errors: list[str] = []
         accounts_seen: list[dict[str, Any]] = []
+        balances: dict[str, dict[str, Any]] = {}
         for since, until in chunks:
             url = (
                 base.rstrip("/")
@@ -252,6 +329,12 @@ class SimpleFinIngestor(IngestorBase):
                 acc_id = acc.get("id") or ""
                 acc_name = acc.get("name") or ""
                 acc_currency = acc.get("currency") or "USD"
+                seen = balance_row(acc, org, started)
+                if seen is not None:
+                    known = balances.get(seen["account_id"])
+                    # An account comes back in every chunk of a wide window: keep its newest figures.
+                    if known is None or (seen["balance_date"] or "") >= (known["balance_date"] or ""):
+                        balances[seen["account_id"]] = seen
                 for txn in acc.get("transactions") or []:
                     norm = self._normalize(txn, acc_id, acc_name, org, acc_currency)
                     if norm is not None:
@@ -326,6 +409,15 @@ class SimpleFinIngestor(IngestorBase):
         elif inserted > 0 or reconciled > 0 or stale_marked > 0:
             _save_index(idx_path, index)
 
+        # Balances ride on the same answer. They are no part of the run's delta
+        # (see the module docstring), and a failure to keep them is an error of
+        # the run, never a reason to lose the transactions above.
+        try:
+            result.destination_summary["balances"] = store_balances(
+                self.workspace, list(balances.values()), dry_run=dry_run)
+        except OSError as exc:
+            result.errors.append(f"balances not stored: {exc}")
+
         result.finished_at = now_iso()
         result.duration_ms = int((time.time() - t0) * 1000)
         return result
@@ -364,6 +456,91 @@ class SimpleFinIngestor(IngestorBase):
             "source": "simplefin",
             "extra": txn.get("extra") or {},
         }
+
+
+def account_links(workspace: Path) -> dict[str, str] | None:
+    """{the feed's account id: the id of the `accounts-index.yaml` row linked to it}.
+
+    A row is linked by its `simplefin_account_id`. The file is only read. None
+    when it is missing or cannot be read, so a caller keeps the links it has.
+    """
+    path = workspace / ACCOUNTS_INDEX_PATH
+    if not path.exists():
+        return None
+    try:
+        data = yaml.safe_load(path.read_text()) or {}
+    except (OSError, yaml.YAMLError):
+        return None
+    rows = data.get("accounts") if isinstance(data, dict) else None
+    links: dict[str, str] = {}
+    for row in rows or []:
+        if isinstance(row, dict) and row.get("simplefin_account_id") and row.get("id"):
+            links.setdefault(str(row["simplefin_account_id"]), str(row["id"]))
+    return links
+
+
+def store_balances(workspace: Path, rows: list[dict[str, Any]], *, dry_run: bool = False
+                   ) -> dict[str, int]:
+    """Keep the balances of one pull; return {"accounts": seen, "changed": changed}.
+
+    Each row (`balance_row`) replaces the stored row of its account in
+    `_memory/account-balances.yaml`; a stored account the pull did not report
+    stays as it is, and its `seen_at` shows its age. A row whose balance,
+    available balance or balance date differs from the stored one (or that is
+    new) also gets one line in `_memory/account-balances.history.jsonl`. With
+    `dry_run` nothing is written and the counts say what would change. A
+    stored file that no longer parses is rebuilt from the pull (the history
+    is a file of its own). Raises OSError when the store cannot be read or
+    written; the stored file is replaced in one step, so a failed write
+    leaves it whole.
+    """
+    counts = {"accounts": len(rows), "changed": 0}
+    if not rows:
+        return counts
+    path = workspace / BALANCES_PATH
+    try:
+        data = (yaml.safe_load(path.read_text()) if path.exists() else None) or {}
+    except yaml.YAMLError:
+        data = {}
+    stored = data.get("accounts") if isinstance(data, dict) else None
+    stored = [r for r in stored or [] if isinstance(r, dict) and r.get("account_id")]
+    position = {str(r["account_id"]): i for i, r in enumerate(stored)}
+    links = account_links(workspace)
+    history: list[dict[str, Any]] = []
+    for row in rows:
+        row = dict(row)
+        index = position.get(row["account_id"])
+        old = stored[index] if index is not None else None
+        row["account"] = links.get(row["account_id"]) if links is not None else (old or {}).get("account")
+        if old is None or any(old.get(f) != row[f] for f in BALANCE_FIELDS):
+            history.append({
+                "ts": row["seen_at"], "who": row["source"], "kind": "create" if old is None else "update",
+                "row_id": row["account_id"], "source": row["source"], "note": "",
+                "old": None if old is None else {f: old.get(f) for f in BALANCE_FIELDS},
+                "new": {f: row[f] for f in BALANCE_FIELDS},
+            })
+        if index is None:
+            position[row["account_id"]] = len(stored)
+            stored.append(row)
+        else:
+            stored[index] = row
+    counts["changed"] = len(history)
+    if dry_run:
+        return counts
+    path.parent.mkdir(parents=True, exist_ok=True)
+    body = yaml.safe_dump({"schema_version": 1, "last_updated": now_iso(), "accounts": stored},
+                          sort_keys=False, allow_unicode=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(BALANCES_HEADER + body, encoding="utf-8")
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, path)
+    if history:
+        log = workspace / BALANCES_HISTORY_PATH
+        with log.open("a", encoding="utf-8") as fh:
+            for entry in history:
+                fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
+        os.chmod(log, 0o600)
+    return counts
 
 
 def _chunk_range(

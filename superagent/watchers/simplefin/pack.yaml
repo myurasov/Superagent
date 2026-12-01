@@ -3,7 +3,8 @@
 #
 # Detect and harvest are the same call here: the SimpleFIN ingestor pulls
 # the accounts + transactions payload and its delta (rows inserted or
-# updated) is the fingerprint. The feed is captured DAILY and AUTOMATICALLY
+# updated) is the fingerprint. Each account's balance is kept from the same
+# answer and is no part of that delta. The feed is captured DAILY and AUTOMATICALLY
 # (the user's 0.20.0 choice) and on demand via `harvest --id simplefin`; what
 # protects the API is the budget below (24 calls/day, 60 min apart, 90-day
 # window), enforced BEFORE every handler call (§ 8). The tool never widens
@@ -14,8 +15,8 @@ id: simplefin
 title: "SimpleFIN Bridge — bank and brokerage feed"
 description: >-
   Aggregated bank / card / brokerage accounts and transactions via the
-  SimpleFIN Bridge. Normalizes into transactions.yaml and refreshes balances
-  in accounts-index.yaml.
+  SimpleFIN Bridge. Normalizes transactions into transactions.yaml and keeps
+  each account's balance in account-balances.yaml.
 kind: api
 parameterized: false
 params: {}
@@ -26,7 +27,7 @@ detect:
 harvest:
   # No `handler:` key: the tool loads this folder's `handler.py` (an IngestorBase
   # subclass, SimpleFinIngestor) by file path. The pack is self-sufficient.
-  writes: [transactions.yaml, accounts-index.yaml]
+  writes: [transactions.yaml, account-balances.yaml]
   affected_domains: [finances, assets]
   # Handler configuration; a registry row's `watch:` block overrides any key.
   defaults:

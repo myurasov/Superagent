@@ -14,6 +14,7 @@ from one that never happened.
 from __future__ import annotations
 
 import datetime as dt
+import json
 from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError, URLError
@@ -245,6 +246,166 @@ def test_run_skips_transactions_already_in_the_index(tmp_path: Path) -> None:
     assert result.items_pulled == 1
     assert result.items_inserted == 0
     assert result.items_skipped == 1
+
+
+# ---------------------------------------------------------------------------
+# balances
+#
+# Every account of an `/accounts` answer carries its balance. The handler keeps
+# the current figures in `account-balances.yaml` and one history line per
+# change, at no extra request, and a balance is no part of the run's delta.
+# ---------------------------------------------------------------------------
+
+BALANCE_DATE = 1764547200  # 2025-12-01T00:00:00+00:00
+
+
+def _balances_payload(balance: str | None = "100.23", available: str | None = "75.23",
+                      date: int = BALANCE_DATE, txn_id: str = "t1") -> dict:
+    """`_accounts_payload` with the balance fields of the protocol on its account."""
+    payload = _accounts_payload(txn_id)
+    account = payload["accounts"][0]
+    if balance is not None:
+        account["balance"] = balance
+    if available is not None:
+        account["available-balance"] = available
+    account["balance-date"] = date
+    return payload
+
+
+def _pull(ws: Path, payload: dict, *, dry_run: bool = False):
+    SimpleFinIngestor = simplefin.SimpleFinIngestor
+
+    ingestor = _ingestor(ws)
+    with (
+        patch.object(simplefin, "http_get_json", return_value=payload),
+        patch.object(SimpleFinIngestor, "_refresh_domains", return_value=[]),
+    ):
+        return ingestor.run({"recency_window_days": 5}, dry_run=dry_run)
+
+
+def _balances(ws: Path) -> list[dict]:
+    return yaml.safe_load((ws / "_memory" / "account-balances.yaml").read_text())["accounts"]
+
+
+def _balance_history(ws: Path) -> list[dict]:
+    path = ws / "_memory" / "account-balances.history.jsonl"
+    return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+
+def test_run_keeps_each_accounts_balance(tmp_path: Path) -> None:
+    ws = tmp_path / "ws"
+    result = _pull(ws, _balances_payload())
+
+    assert result.errors == []
+    assert result.destination_summary["balances"] == {"accounts": 1, "changed": 1}
+    (row,) = _balances(ws)
+    assert row["seen_at"] == result.started_at
+    del row["seen_at"]
+    assert row == {
+        "account_id": "acc1", "source": "simplefin", "account": None, "name": "Checking",
+        "institution": "Test Bank", "currency": "USD", "balance": 100.23,
+        "available_balance": 75.23, "balance_date": "2025-12-01T00:00:00+00:00",
+    }
+    path = ws / "_memory" / "account-balances.yaml"
+    assert path.read_text().startswith("# [Do not change manually — managed by Superagent]\n")
+    assert yaml.safe_load(path.read_text())["schema_version"] == 1
+    (line,) = _balance_history(ws)
+    assert (line["kind"], line["row_id"], line["who"], line["old"]) == ("create", "acc1", "simplefin", None)
+    assert line["new"] == {"balance": 100.23, "available_balance": 75.23,
+                           "balance_date": "2025-12-01T00:00:00+00:00"}
+    for name in ("account-balances.yaml", "account-balances.history.jsonl"):
+        assert (ws / "_memory" / name).stat().st_mode & 0o777 == 0o600, "personal financial data"
+    assert not (ws / "_memory" / "account-balances.yaml.tmp").exists()
+
+
+def test_a_balance_that_moved_is_one_history_line_and_no_part_of_the_delta(tmp_path: Path) -> None:
+    ws = tmp_path / "ws"
+    _pull(ws, _balances_payload())
+    same = _pull(ws, _balances_payload())
+    assert same.destination_summary["balances"] == {"accounts": 1, "changed": 0}
+    assert len(_balance_history(ws)) == 1, "the same figures again add no line"
+
+    moved = _pull(ws, _balances_payload(balance="90.00", available=None, date=BALANCE_DATE + 3600))
+    assert moved.destination_summary["balances"] == {"accounts": 1, "changed": 1}
+    assert (moved.items_inserted, moved.items_updated) == (0, 0), (
+        "a balance that moved raises no change event: the watchlist reads these two counts")
+    (row,) = _balances(ws)
+    assert (row["balance"], row["available_balance"]) == (90.0, None)
+    assert row["balance_date"] == "2025-12-01T01:00:00+00:00"
+    create, update = _balance_history(ws)
+    assert update["kind"] == "update" and update["old"] == create["new"]
+    assert update["new"] == {"balance": 90.0, "available_balance": None,
+                             "balance_date": "2025-12-01T01:00:00+00:00"}
+
+
+def test_a_balance_row_names_the_linked_account_and_only_reads_the_accounts_index(tmp_path: Path) -> None:
+    ws = tmp_path / "ws"
+    index = ws / "_memory" / "accounts-index.yaml"
+    index.parent.mkdir(parents=True)
+    text = yaml.safe_dump({"accounts": [
+        {"id": "savings", "simplefin_account_id": "other"},
+        {"id": "checking", "simplefin_account_id": "acc1"},
+        {"id": "manual-only"},
+    ]})
+    index.write_text(text)
+    _pull(ws, _balances_payload())
+    assert _balances(ws)[0]["account"] == "checking"
+    assert index.read_text() == text, "the accounts index is only read"
+    # An index that cannot be read keeps the link the row has; a link that is gone is dropped.
+    index.write_text("accounts: [\n")
+    _pull(ws, _balances_payload(balance="1.00"))
+    assert _balances(ws)[0]["account"] == "checking"
+    index.write_text(yaml.safe_dump({"accounts": [{"id": "checking"}]}))
+    _pull(ws, _balances_payload(balance="2.00"))
+    assert _balances(ws)[0]["account"] is None
+
+
+def test_a_dry_run_keeps_no_balance_and_says_what_would_change(tmp_path: Path) -> None:
+    ws = tmp_path / "ws"
+    result = _pull(ws, _balances_payload(), dry_run=True)
+    assert result.destination_summary["balances"] == {"accounts": 1, "changed": 1}
+    assert not (ws / "_memory" / "account-balances.yaml").exists()
+    assert _balance_history(ws) == []
+
+
+def test_an_account_without_a_readable_balance_is_left_out(tmp_path: Path) -> None:
+    ws = tmp_path / "ws"
+    none = _pull(ws, _accounts_payload())
+    assert none.destination_summary["balances"] == {"accounts": 0, "changed": 0}
+    assert not (ws / "_memory" / "account-balances.yaml").exists(), "no balance, no file"
+    bad = _pull(ws, _balances_payload(balance="n/a"))
+    assert bad.errors == [] and bad.destination_summary["balances"]["accounts"] == 0
+    # An available balance that cannot be read does not cost the balance itself.
+    _pull(ws, _balances_payload(available="n/a", date=0))
+    (row,) = _balances(ws)
+    assert (row["balance"], row["available_balance"], row["balance_date"]) == (100.23, None, None)
+
+
+def test_an_account_the_feed_stops_reporting_keeps_its_last_row(tmp_path: Path) -> None:
+    ws = tmp_path / "ws"
+    _pull(ws, _balances_payload())
+    other = _balances_payload(balance="5.00", txn_id="t2")
+    other["accounts"][0]["id"] = "acc2"
+    other["accounts"][0]["name"] = "Savings"
+    _pull(ws, other)
+    assert [(r["account_id"], r["balance"]) for r in _balances(ws)] == [("acc1", 100.23), ("acc2", 5.0)]
+    assert [line["row_id"] for line in _balance_history(ws)] == ["acc1", "acc2"]
+    # A stored file that no longer parses is rebuilt from the pull; the history stays.
+    (ws / "_memory" / "account-balances.yaml").write_text("accounts: [\n")
+    assert _pull(ws, other).errors == []
+    assert [r["account_id"] for r in _balances(ws)] == ["acc2"]
+    assert [line["row_id"] for line in _balance_history(ws)] == ["acc1", "acc2", "acc2"]
+
+
+def test_balances_that_cannot_be_stored_are_an_error_of_the_run_and_cost_no_transaction(
+        tmp_path: Path) -> None:
+    ws = tmp_path / "ws"
+    (ws / "_memory" / "account-balances.yaml").mkdir(parents=True)  # the store cannot be read
+    result = _pull(ws, _balances_payload())
+    assert len(result.errors) == 1 and result.errors[0].startswith("balances not stored: ")
+    assert result.items_inserted == 1
+    rows = yaml.safe_load((ws / "_memory" / "transactions.yaml").read_text())["transactions"]
+    assert rows[0]["external_id"] == "simplefin:acc1:t1"
 
 
 def test_split_access_url_handles_a_colon_in_the_password() -> None:
