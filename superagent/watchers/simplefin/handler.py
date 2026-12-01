@@ -57,6 +57,14 @@ with `stale_pending: true`. The row is kept verbatim — the flag only tells
 window-based consumers (`reconcile_transactions`, expense totals) to skip
 it, the same way they skip `superseded_by` rows.
 
+Two protocol shapes. Protocol 2 (2026-03) reports problems in `errlist`, a
+list of `{code, msg, conn_id?, account_id?}`, and names an account's
+institution through `connections` and the account's `conn_id` / `conn_name`.
+Protocol 1 sent `errors`, a list of strings, and an `org` object on each
+account. The request names no version, so the server chooses: the handler
+reads both shapes (`error_lines`, `institution_name`), and a connection that
+needs a new sign-in is an error of the run in either.
+
 Balances. Every account of an `/accounts` answer carries its balance, its
 available balance and the time they became what they are, so keeping them
 costs no request. `store_balances` writes the current figures to
@@ -108,6 +116,7 @@ RECONCILE_WINDOW_DAYS = 7  # +/- days between orphan transacted_at and twin date
 RECONCILE_TOKEN_OVERLAP = 0.6  # min shared-token ratio for a fuzzy text match.
 RECONCILE_AMOUNT_TOLERANCE = 1.00  # max absolute amount delta (same sign) for a twin.
 DEFAULT_STALE_PENDING_DAYS = 14  # orphan age (by transacted_at) before stale_pending.
+ERROR_LINE_MAX = 300  # characters of one error of the feed kept on a run
 BALANCES_PATH = Path("_memory/account-balances.yaml")
 BALANCES_HISTORY_PATH = Path("_memory/account-balances.history.jsonl")
 ACCOUNTS_INDEX_PATH = Path("_memory/accounts-index.yaml")
@@ -185,6 +194,61 @@ def unix_to_iso_date(ts: Any) -> str:
     if ts is None:
         return ""
     return dt.datetime.fromtimestamp(int(ts), tz=dt.UTC).strftime("%Y-%m-%d")
+
+
+def _connections(data: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """The `connections` of an `/accounts` answer (protocol 2) by `conn_id`; {} for protocol 1."""
+    listed = data.get("connections")
+    return {str(c["conn_id"]): c for c in listed if isinstance(c, dict) and c.get("conn_id")} \
+        if isinstance(listed, list) else {}
+
+
+def institution_name(acc: dict[str, Any], connections: dict[str, dict[str, Any]] | None = None) -> str:
+    """The institution of an account, from either protocol shape; "?" when the answer names none.
+
+    Protocol 1 puts it in the account's `org` object. Protocol 2 names the
+    account's connection (`conn_id`, `conn_name`) and lists the connections.
+    """
+    org = acc.get("org") if isinstance(acc.get("org"), dict) else {}
+    conn = (connections or {}).get(str(acc.get("conn_id"))) or {}
+    for name in (org.get("name"), conn.get("org_name"), conn.get("name"), acc.get("conn_name")):
+        if isinstance(name, str) and name.strip():
+            return name.strip()
+    return "?"
+
+
+def error_lines(data: dict[str, Any]) -> list[str]:
+    """The problems an `/accounts` answer reports, one line each, from either protocol shape.
+
+    Protocol 2 sends `errlist`: each entry becomes `<code>: <msg>`, with the
+    connection or the account it is about. Protocol 1 sends `errors`, plain
+    strings. An answer may carry both for one problem: a string that repeats
+    the message of an `errlist` entry is left out. A line is one line of at
+    most `ERROR_LINE_MAX` characters: the text comes from outside.
+    """
+    connections = _connections(data)
+    lines: list[str] = []
+    told: set[str] = set()
+    listed = data.get("errlist")
+    for entry in listed if isinstance(listed, list) else []:
+        if not isinstance(entry, dict):
+            continue
+        msg = " ".join(str(entry.get("msg") or "").split())
+        told.add(msg)
+        line = f"{entry.get('code') or 'gen.'}: {msg or 'no message'}"
+        conn_id = entry.get("conn_id")
+        if conn_id:
+            conn = connections.get(str(conn_id)) or {}
+            line += f" (connection {conn.get('name') or conn_id})"
+        elif entry.get("account_id"):
+            line += f" (account {entry['account_id']})"
+        lines.append(line[:ERROR_LINE_MAX])
+    plain = data.get("errors")
+    for err in plain if isinstance(plain, list) else []:
+        text = " ".join(str(err).split())
+        if text and text not in told:
+            lines.append(text[:ERROR_LINE_MAX])
+    return lines
 
 
 def unix_to_iso_datetime(ts: Any) -> str | None:
@@ -305,6 +369,7 @@ class SimpleFinIngestor(IngestorBase):
         all_txns: list[dict[str, Any]] = []
         errors: list[str] = []
         accounts_seen: list[dict[str, Any]] = []
+        institutions: set[str] = set()
         balances: dict[str, dict[str, Any]] = {}
         for since, until in chunks:
             url = (
@@ -321,11 +386,12 @@ class SimpleFinIngestor(IngestorBase):
                 detail = f"timed out after {timeout}s" if isinstance(exc, TimeoutError) else str(exc)
                 errors.append(f"fetch {since.date()}..{until.date()}: {detail}")
                 continue
-            for err in data.get("errors") or []:
-                errors.append(str(err))
+            errors.extend(error_lines(data))
+            connections = _connections(data)
             for acc in data.get("accounts") or []:
                 accounts_seen.append(acc)
-                org = (acc.get("org") or {}).get("name") or "?"
+                org = institution_name(acc, connections)
+                institutions.add(org)
                 acc_id = acc.get("id") or ""
                 acc_name = acc.get("name") or ""
                 acc_currency = acc.get("currency") or "USD"
@@ -392,9 +458,7 @@ class SimpleFinIngestor(IngestorBase):
 
         result.destination_summary = {
             "transactions": inserted,
-            "institutions": sorted({
-                (a.get("org") or {}).get("name", "?") for a in accounts_seen
-            }),
+            "institutions": sorted(institutions),
             "accounts": len({a.get("id") for a in accounts_seen if a.get("id")}),
             "reconciliation": _reconciliation_summary(
                 plan,

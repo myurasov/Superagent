@@ -29,6 +29,10 @@ Every account of an `/accounts` answer carries its balance, its available balanc
 - **No change event.** A balance is no part of the run's delta, so a balance that moved makes no `changed` result, no alert and no hand-off to an agent. The run's row in `ingestion-log.yaml` carries the counts (`destination_summary.balances`: accounts reported, figures changed). Whoever needs a balance reads the file.
 - **Read-only elsewhere.** `accounts-index.yaml` is only read, for the link. Both files are written with mode 600: they are personal financial data. A dry run writes neither.
 
+## Two protocol shapes
+
+SimpleFIN protocol 2 (2026-03) reports problems in `errlist` (`{code, msg, conn_id?, account_id?}`, such as `con.auth` for a connection that needs a new sign-in) and names an account's institution through `connections` and the account's `conn_id` / `conn_name`. Protocol 1 sent `errors` (plain strings) and an `org` object on each account. The handler names no version in its request, so the server chooses, and the handler reads both shapes: every problem of either list becomes one error line of the run (`<code>: <msg> (connection <name>)` for protocol 2), and it reaches `ingestion-log.yaml` and the watcher's state like any failed fetch.
+
 ## Known incident risk: a slow `/accounts` means a bad connection
 
 One broken institution connection degrades the **whole** feed, not just its own accounts. Observed in a live workspace: with a connection in an "auth required" state attached, `/accounts` took about 29 s or timed out at 60 s; with that connection removed from the Bridge, the same call returned in about 2.5 s with zero errors.

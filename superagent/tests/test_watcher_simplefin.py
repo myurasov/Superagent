@@ -408,6 +408,76 @@ def test_balances_that_cannot_be_stored_are_an_error_of_the_run_and_cost_no_tran
     assert rows[0]["external_id"] == "simplefin:acc1:t1"
 
 
+# ---------------------------------------------------------------------------
+# two protocol shapes
+#
+# Protocol 2 reports problems in `errlist` and names the institution through
+# `connections`; protocol 1 sent `errors` and an `org` object. The request
+# names no version, so the handler reads both.
+# ---------------------------------------------------------------------------
+
+
+def _protocol_2_payload() -> dict:
+    """`_balances_payload` in the shape of protocol 2: `errlist`, `connections`, no `org`."""
+    payload = _balances_payload()
+    del payload["errors"]
+    account = payload["accounts"][0]
+    del account["org"]
+    account.update({"conn_id": "CON-1", "conn_name": "Test Bank - Sam"})
+    payload["connections"] = [{"conn_id": "CON-1", "name": "Test Bank - Sam", "org_id": "ORG-1",
+                               "org_name": "Test Bank", "sfin_url": "https://sfin.example.com"},
+                              {"conn_id": "CON-2", "name": "Other Bank - Sam", "org_id": "ORG-2",
+                               "sfin_url": "https://sfin.example.com"}]
+    payload["errlist"] = []
+    return payload
+
+
+def test_a_protocol_2_answer_names_the_institution_and_keeps_the_balance(tmp_path: Path) -> None:
+    ws = tmp_path / "ws"
+    result = _pull(ws, _protocol_2_payload())
+    assert result.errors == []
+    assert result.destination_summary["institutions"] == ["Test Bank"]
+    rows = yaml.safe_load((ws / "_memory" / "transactions.yaml").read_text())["transactions"]
+    assert rows[0]["institution"] == "Test Bank"
+    assert _balances(ws)[0]["institution"] == "Test Bank"
+
+
+def test_a_connection_that_needs_a_sign_in_is_an_error_of_the_run_in_either_shape(tmp_path: Path) -> None:
+    ws = tmp_path / "ws"
+    payload = _protocol_2_payload()
+    payload["errlist"] = [
+        {"code": "con.auth", "msg": "Authentication required", "conn_id": "CON-2"},
+        {"code": "act.failed", "msg": "Failed to get all transactions.\nTry again later.", "account_id": "acc9"},
+        {"code": "gen.", "msg": ""},
+        "not an entry",
+    ]
+    payload["errors"] = ["Authentication required", "Something else went wrong"]
+    result = _pull(ws, payload)
+    assert result.errors == [
+        "con.auth: Authentication required (connection Other Bank - Sam)",
+        "act.failed: Failed to get all transactions. Try again later. (account acc9)",
+        "gen.: no message",
+        "Something else went wrong",
+    ], "both lists are read, and a string that repeats an entry's message is told once"
+    assert result.items_inserted == 1, "the accounts that did answer are still taken"
+    old_shape = _accounts_payload("t2")
+    old_shape["errors"] = ["Connection to Test Bank may need attention"]
+    assert _pull(ws, old_shape).errors == ["Connection to Test Bank may need attention"]
+
+
+def test_error_lines_and_institution_names_take_what_the_answer_has() -> None:
+    assert simplefin.error_lines({}) == [] and simplefin.error_lines({"errlist": None, "errors": None}) == []
+    long = simplefin.error_lines({"errlist": [{"code": "gen.api", "msg": "x" * 1000}]})
+    assert len(long[0]) == simplefin.ERROR_LINE_MAX
+    unknown = simplefin.error_lines({"errlist": [{"code": "con.auth", "msg": "Sign in", "conn_id": "CON-9"}]})
+    assert unknown == ["con.auth: Sign in (connection CON-9)"]
+    name = simplefin.institution_name
+    assert name({"org": {"name": "Test Bank"}, "conn_name": "Test Bank - Sam"}) == "Test Bank"
+    assert name({"conn_id": "C", "conn_name": "Test Bank - Sam"}, {"C": {"name": "Test Bank (Sam)"}}) == "Test Bank (Sam)"
+    assert name({"conn_name": "Test Bank - Sam"}) == "Test Bank - Sam"
+    assert name({"org": "Test Bank"}) == "?" and name({}) == "?"
+
+
 def test_split_access_url_handles_a_colon_in_the_password() -> None:
     split_access_url = simplefin.split_access_url
 
