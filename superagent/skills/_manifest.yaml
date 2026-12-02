@@ -1,5 +1,5 @@
 schema_version: 1
-generated_at: '2026-12-01T01:39:10-08:00'
+generated_at: '2026-12-02T14:37:36-08:00'
 skill_count: 42
 skills:
 - name: superagent-ad-hoc-task
@@ -119,7 +119,7 @@ skills:
   lines: 228
   h2_steps: 8
   h3_subsections: 10
-  typical_token_cost: 2111
+  typical_token_cost: 2128
   typical_files_read:
   - _memory/projects-index.yaml
   - _memory/domains-index.yaml
@@ -818,7 +818,7 @@ skills:
   lines: 173
   h2_steps: 5
   h3_subsections: 0
-  typical_token_cost: 1971
+  typical_token_cost: 1968
   typical_files_read:
   - _memory/outbox-log.yaml
   origin: framework
@@ -841,7 +841,7 @@ skills:
   lines: 128
   h2_steps: 9
   h3_subsections: 7
-  typical_token_cost: 1040
+  typical_token_cost: 1052
   typical_files_read:
   - _memory/sources-index.yaml
   - _memory/watchlist-state.yaml

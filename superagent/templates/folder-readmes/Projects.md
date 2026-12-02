@@ -36,9 +36,11 @@ Projects/
     history.md                     ← chronological log of decisions, milestones
     rolodex.md                     ← project-scoped contact directory
     sources.md                     ← curated catalogue of Sources/ entries
-    Resources/                     ← optional: drafts, working files, agent-generated artifacts
-    Sources/                       ← optional: project-scoped documents (+ `.meta.md` sidecars)
+    resources/                     ← optional: drafts, working files, agent-generated artifacts
+    sources/                       ← optional: project-scoped documents (+ `.meta.md` sidecars)
 ```
+
+Every folder inside a project is lowercase: `resources/`, `sources/`, and any other the project needs.
 
 The 4-file structure mirrors `Domains/`. The same skills (`add-contact` updates `rolodex.md`; `log-event` appends to `history.md`; ingestors capture into the relevant log) work for both.
 

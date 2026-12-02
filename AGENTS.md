@@ -192,7 +192,7 @@ Distinct from the watchlist: every email the agent **reads** via `mcp_user-gmail
 - **Log significant agent actions** (skill runs, structural edits to memory, autonomous suggestions that change files, watchlist changes — `action: watch_change_detected` — and harvest runs) to the **interaction log**, always through the tool: `uv run python -m superagent.tools.signals log --skill <stem> --action <verb> --summary "..."` (it mints the id and appends the canonical row `id / ts / skill / action / summary`; append-only, do not rewrite history). The log is one file per machine, `workspace/_memory/interaction-log/<machine>.yaml`, so two machines can log at once; never append to a log file by hand.
 - **Read the interaction log** through `uv run python -m superagent.tools.signals log-show` (`--since`, `--skill`, `--action`, `--last N`, `--full`): one view of every machine's rows, sorted by time, including the single `interaction-log.yaml` a workspace older than 0.24.0 keeps as read-only history. The prompt log follows the same pattern (`_memory/user-queries/<machine>.jsonl`, read with `log_user_query --show`).
 - **Harvest runs** *also* append a row to **`workspace/_memory/ingestion-log.yaml`** with per-source counts, durations, and errors; the interaction-log entry may simply reference it.
-- **Payment confirmations** (money changes hands on the user's behalf, the user reports a completed payment, or shares a receipt) MUST be captured as files per `contracts/payment-confirmations.md` — long-lived / auditable payments under `Sources/<Domain>/`, project-scoped purchases under `Projects/<project>/Resources/` — cross-linked from `bills.yaml` / `subscriptions.yaml` / `appointments.yaml` / project history. Capture by *what* the payment is, not by dollar amount.
+- **Payment confirmations** (money changes hands on the user's behalf, the user reports a completed payment, or shares a receipt) MUST be captured as files per `contracts/payment-confirmations.md` — long-lived / auditable payments under `Sources/<Domain>/`, project-scoped purchases under `Projects/<project>/resources/` — cross-linked from `bills.yaml` / `subscriptions.yaml` / `appointments.yaml` / project history. Capture by *what* the payment is, not by dollar amount.
 
 ## Domain / Project / Sources folder convention
 
@@ -225,11 +225,11 @@ Projects/<project-slug>/
   history.md    # chronological log of decisions / milestones / status flips
   rolodex.md    # project-scoped contact directory
   sources.md    # curated catalogue of Sources/ entries relevant to this project
-  Resources/    # optional, lazily created — drafts, working files, agent-generated artifacts
-  Sources/      # optional project-scoped reference library (per § Sources below)
+  resources/    # optional, lazily created — drafts, working files, agent-generated artifacts
+  sources/      # optional project-scoped reference library (per § Sources below)
 ```
 
-A Project links UP to Domains via `related_domains: [..]`; tasks in `_memory/todo.yaml` link DOWN via `related_project: <slug>`. `add-project` collects the charter (name, goal, scope, target date, related domains) BEFORE creating the folder. Lifecycle states and transitions: `contracts/projects.md` § "Lifecycle".
+**Every folder inside a project is lowercase**: `resources/`, `sources/`, and any other the project needs (`workstreams/`, `reports/`). A Domain's `Resources/` and the workspace's top-level folders keep their capitals. A Project links UP to Domains via `related_domains: [..]`; tasks in `_memory/todo.yaml` link DOWN via `related_project: <slug>`. `add-project` collects the charter (name, goal, scope, target date, related domains) BEFORE creating the folder. Lifecycle states and transitions: `contracts/projects.md` § "Lifecycle".
 
 ### Sources/
 
@@ -257,7 +257,7 @@ Sources/
 ## Public artifact destination
 
 - **Default outbox: `workspace/Outbox/`.** Whenever a skill or tool generates a **publicly-shareable artifact** (a draft email, a printable list, a PDF for a contractor, an exported spreadsheet) and no destination is otherwise specified, the file lands here. `Outbox/` ships **flat**; sub-folders (`drafts/`, `staging/`, `sent/`, `sealed/`, `emails/`, `reports/`, ...) are **lazy** per `contracts/outbox-lifecycle.md`: call `uv run python -m superagent.tools.outbox ensure <subdir>[/<sub>...]` before writing.
-- **What does *not* go in Outbox** — destination-specific artifacts with a canonical home: domain notes → `Domains/<domain>/`; memory / state → `_memory/`; source documents (receipts, scans, vital records, signed PDFs) → `Sources/<your-folders>/`, cross-linked from `Domains/<domain>/sources.md` — source documents NEVER live directly under `Domains/` or `Projects/`; drafts and working files not for sending → `Domains/<domain>/Resources/` or `Projects/<project>/Resources/`.
+- **What does *not* go in Outbox** — destination-specific artifacts with a canonical home: domain notes → `Domains/<domain>/`; memory / state → `_memory/`; source documents (receipts, scans, vital records, signed PDFs) → `Sources/<your-folders>/`, cross-linked from `Domains/<domain>/sources.md` — source documents NEVER live directly under `Domains/` or `Projects/`; drafts and working files not for sending → `Domains/<domain>/Resources/` or `Projects/<project>/resources/`.
 - **`Outbox/` is gitignored** along with the rest of `workspace/`. The framework never publishes anything on its own — that is always an explicit user action.
 
 ## Git commits

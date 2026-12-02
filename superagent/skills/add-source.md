@@ -159,7 +159,7 @@ If `related_domain` is set:
 
 ### 4b. Per-project `sources.md` write
 
-If `related_project` is set: same routine as 4a, but against `workspace/Projects/<slug>/sources.md`. Plus the project may have its own `Projects/<slug>/Sources/` sub-tree — if `--scope project` was passed, the actual file ALSO goes under `Projects/<slug>/Sources/<your-path>` (project-scoped) instead of the workspace-level `Sources/<your-path>`.
+If `related_project` is set: same routine as 4a, but against `workspace/Projects/<slug>/sources.md`. Plus the project may have its own `Projects/<slug>/sources/` sub-tree — if `--scope project` was passed, the actual file ALSO goes under `Projects/<slug>/sources/<your-path>` (project-scoped) instead of the workspace-level `Sources/<your-path>`.
 
 A source can have BOTH `related_domain` AND `related_project` set — the row appears in both files.
 

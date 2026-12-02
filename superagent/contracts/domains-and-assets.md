@@ -222,7 +222,7 @@ Assets are physical things you own (vehicles, electronics, appliances, jewelry, 
 
 ### 6.6 Per-entity Resources/ (working artifacts)
 
-`Resources/` is created lazily, inside the relevant `Domains/<domain>/` (or `Projects/<slug>/`) folder, the first time a working file is written. There is no workspace-wide `Resources/`.
+`Resources/` is created lazily, inside the relevant `Domains/<domain>/` folder, the first time a working file is written; inside `Projects/<slug>/` the folder is spelled `resources/` (`contracts/projects.md`). There is no workspace-wide `Resources/`.
 
 `Resources/` holds **drafts, working files, photos-as-references, and agent-generated artifacts** that are NOT meant to leave the workspace (`Outbox/` is for those) and NOT vault-grade canonical records (`Sources/<your-folders>/` is for those).
 

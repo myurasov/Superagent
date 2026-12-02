@@ -162,7 +162,7 @@ Create `workspace/Projects/<slug>/`:
 - `rolodex.md` — empty templates; populated as the project takes touchpoints.
 
 Write `sources.md` from `superagent/templates/projects/sources.md` (empty tables).
-Do NOT pre-create `Resources/` or `Sources/` (lazy — created on first content).
+Do NOT pre-create `resources/` or `sources/` (lazy — created on first content; every folder inside a project is lowercase, `contracts/projects.md`).
 
 ## 4. Auto-create initial tasks (optional)
 

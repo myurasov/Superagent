@@ -55,7 +55,7 @@ Pick by the artifact's home, then create/verify the folder:
   to `_memory/outbox-log.yaml.artifacts[]` when the PDF lands.
 - **Domain- or project-scoped working report** →
   `workspace/Domains/<domain>/Resources/` or
-  `workspace/Projects/<slug>/Resources/` (create the `Resources/` folder
+  `workspace/Projects/<slug>/resources/` (create the folder
   lazily if missing).
 - **Ad-hoc task deliverable** → the task's own
   `tasks/<YYYY>/<MM>/<YYYY-MM-DD>-<slug>/` folder.

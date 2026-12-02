@@ -10,8 +10,8 @@
     rolodex.md  — project-specific contact directory
   Plus optional sub-folders:
     sources.md  — curated catalogue of Sources/ entries for this project
-    Resources/  — drafts, working files, agent-generated artifacts
-    Sources/    — project-scoped documents (+ optional `.meta.md` sidecars)
+    resources/  — drafts, working files, agent-generated artifacts
+    sources/    — project-scoped documents (+ optional `.meta.md` sidecars)
 
   A Project is a TIME-BOUNDED effort with a clear goal — distinct from a
   Domain (ongoing area of responsibility). Examples:

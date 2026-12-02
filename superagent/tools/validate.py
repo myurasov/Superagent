@@ -415,18 +415,61 @@ def check_watch_block(watch: Any, packs: set[str], label: str) -> list[str]:
     return errors
 
 
+#: The folders the framework names inside `Projects/<slug>/`. Every folder
+#: inside a project is lowercase (contracts/projects.md). A workspace older
+#: than 0.36.0 may still hold a capital spelling until its migration ran, so
+#: readers find these folders in any letter case (`project_dirs`).
+PROJECT_SOURCES_DIR = "sources"
+PROJECT_RESOURCES_DIR = "resources"
+#: Folder names of a project whose capital spelling the 0.36.0 migration renames.
+PROJECT_FOLDER_NAMES = (PROJECT_RESOURCES_DIR, PROJECT_SOURCES_DIR, "workstreams")
+PROJECT_FOLDER_MIGRATION = "0.36.0"
+
+
+def project_dirs(project: Path, name: str) -> list[Path]:
+    """The folders of `project` named `name` in any letter case, by their names on disk.
+
+    One entry on a disk that ignores letter case. On a disk that keeps it, a
+    project that holds both spellings yields both, the lowercase one first.
+    """
+    if not project.is_dir():
+        return []
+    found = [p for p in project.iterdir() if p.is_dir() and p.name.lower() == name]
+    return sorted(found, key=lambda p: (p.name != name, p.name))
+
+
 def _sources_roots(workspace: Path) -> list[Path]:
-    """`Sources/` plus every project's `Sources/` and `Resources/` (payment
-    confirmations and their sidecars live under `Resources/`, per
+    """`Sources/` plus every project's `sources/` and `resources/` (payment
+    confirmations and their sidecars live under `resources/`, per
     contracts/payment-confirmations.md)."""
     roots = [workspace / "Sources"]
     projects = workspace / "Projects"
     if projects.is_dir():
         for p in sorted(projects.iterdir()):
-            for sub in ("Sources", "Resources"):
-                if (p / sub).is_dir():
-                    roots.append(p / sub)
+            for sub in (PROJECT_SOURCES_DIR, PROJECT_RESOURCES_DIR):
+                roots.extend(project_dirs(p, sub))
     return [r for r in roots if r.is_dir()]
+
+
+def project_folder_warnings(workspace: Path) -> list[str]:
+    """Soft check: a folder the framework names inside a project is spelled with a capital.
+
+    Inside `Projects/<slug>/` every folder is lowercase. The tools still read
+    a capital `Resources/` or `Sources/`, so this is a warning: the
+    0.36.0 migration renames them (in two steps, for a synced checkout).
+    """
+    warnings: list[str] = []
+    projects = workspace / "Projects"
+    if not projects.is_dir():
+        return warnings
+    for project in sorted(p for p in projects.iterdir() if p.is_dir()):
+        for name in PROJECT_FOLDER_NAMES:
+            for folder in project_dirs(project, name):
+                if folder.name != name:
+                    warnings.append(
+                        f"{folder.relative_to(workspace).as_posix()}/: a folder inside a project is "
+                        f"lowercase (`{name}/`); the {PROJECT_FOLDER_MIGRATION} migration renames it")
+    return warnings
 
 
 def stray_ref_warnings(workspace: Path, registry: Path) -> list[str]:
@@ -473,7 +516,7 @@ def validate_watchlist_refs(workspace: Path, framework: Path,
 
     registry = watchlist_path(workspace)
     refs = watch_ref_files(registry)
-    warnings = stray_ref_warnings(workspace, registry)
+    warnings = stray_ref_warnings(workspace, registry) + project_folder_warnings(workspace)
     if not refs:
         return [], [], warnings
     packs = known_watch_packs(framework, workspace)

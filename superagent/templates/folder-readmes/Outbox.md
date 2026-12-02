@@ -2,7 +2,7 @@
 
 The single doorway out of the workspace. **Files end up here because they're meant to leave** — to be emailed, printed and handed over, attached to a portal upload, or shared on a thumb drive.
 
-If a file is for *your own* use (a chart, a briefing, a draft you'll keep iterating on), it does NOT belong here. That's `Resources/` (per Domain or per Project).
+If a file is for *your own* use (a chart, a briefing, a draft you'll keep iterating on), it does NOT belong here. That's `Resources/` in a Domain or `resources/` in a Project.
 
 ## What goes in `Outbox/`
 
@@ -21,7 +21,7 @@ If a file is for *your own* use (a chart, a briefing, a draft you'll keep iterat
 | Memory / state files (YAML) | `_memory/` |
 | Source documents — receipts, scans, vital records | `Sources/<your-folders>/` (the layout under `Sources/` is yours) |
 | Things to watch for change (`.ref.md` watchers) | `Sources/Watchlist/` (via the `watch` skill) |
-| Drafts you keep working on, agent-rendered briefings for your own use, working photos / sketches | `Domains/<X>/Resources/` or `Projects/<X>/Resources/` |
+| Drafts you keep working on, agent-rendered briefings for your own use, working photos / sketches | `Domains/<X>/Resources/` or `Projects/<X>/resources/` |
 | Files in transit, pending classification | `Inbox/` |
 
 ## Lifecycle + sub-folder conventions (created lazily)

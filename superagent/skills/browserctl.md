@@ -125,7 +125,7 @@ Drive commands (attach over CDP, leave the browser open; `--tab` defaults to the
 
 Bare `--out` filenames land in `~/.superagent/browserctl/out/<project>/` (never the CWD); absolute paths
 are honored. Captures worth keeping move explicitly into `Sources/` / `Domains/<d>/Resources/` /
-`Projects/<p>/Resources/` — never auto-committed.
+`Projects/<p>/resources/` — never auto-committed.
 
 ## Step 3 — Typical flows
 

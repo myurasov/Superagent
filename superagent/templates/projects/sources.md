@@ -10,7 +10,7 @@
   project live in EITHER:
     - workspace `Sources/<your-folders>/` (cross-cutting; would survive the
       project being archived), OR
-    - project-scoped `Projects/{{PROJECT_NAME}}/Sources/<your-folders>/`
+    - project-scoped `Projects/{{PROJECT_NAME}}/sources/<your-folders>/`
       (only relevant to this project; goes with the project to Archive/).
   Layout under either Sources/ root is user-defined.
 
@@ -39,7 +39,7 @@ _Last updated: {{LAST_UPDATED}}_
 
 - Every time you say "add X to {{PROJECT_NAME}}" (or run `add-source --to-project {{PROJECT_ID}}`), a row appears here.
 - Untagging via `add-source --untag <id>` moves the row to a `## Removed (history)` block.
-- The actual files in `Sources/` (workspace-level OR project-scoped) are NEVER deleted by skills. Only this catalogue is mutated.
+- The actual files in `Sources/` (workspace-level) and in the project's own `sources/` are NEVER deleted by skills. Only this catalogue is mutated.
 - Hand-edits are welcome and preserved.
 
 ---
@@ -60,7 +60,7 @@ _Last updated: {{LAST_UPDATED}}_
 
 ## Project-scoped documents
 
-<!-- Files under `Projects/{{PROJECT_NAME}}/Sources/` — bound to this
+<!-- Files under `Projects/{{PROJECT_NAME}}/sources/` — bound to this
      project. When the project archives, these files move to Archive with
      it. Use for things that only make sense in the project's context
      (vendor quotes for a renovation; trip-specific itineraries; etc.). -->
@@ -78,7 +78,7 @@ _Last updated: {{LAST_UPDATED}}_
 <!-- `Sources/Watchlist/<name>.ref.md` watchers whose `related_project`
      is this project (contracts/watchlist.md) — a permit portal, a vendor
      status page, a Gmail query. Watchers always live in the one workspace
-     registry (never under Projects/<slug>/Sources/); give a project-bound one
+     registry (never under Projects/<slug>/sources/); give a project-bound one
      `expires: <target date>` so it retires with the project. Handle:
      `watch:<id>` (id = stem lowercased). -->
 
@@ -92,7 +92,7 @@ _Last updated: {{LAST_UPDATED}}_
 
 ## Project-generated artifacts
 
-<!-- Files in `Projects/{{PROJECT_NAME}}/Resources/` — drafts, sketches,
+<!-- Files in `Projects/{{PROJECT_NAME}}/resources/` — drafts, sketches,
      photos, agent-rendered briefings that aren't outbound. Listed here for
      a single "what files exist for this project?" view. -->
 

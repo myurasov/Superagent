@@ -87,7 +87,7 @@ These are suggestions, not rules. If you want all medical stuff under `Sources/h
 
 ## What `Sources/` is NOT for
 
-- **Drafts, working files, photos-as-references, agent-generated artifacts** → `Domains/<X>/Resources/` or `Projects/<X>/Resources/`.
+- **Drafts, working files, photos-as-references, agent-generated artifacts** → `Domains/<X>/Resources/` or `Projects/<X>/resources/`.
 - **Things you're sending to someone else** → `Outbox/`.
 - **Files in transit, pending classification** → `Inbox/`.
 - **A URL you merely want to remember** (no change to watch for) → the domain's `info.md` / `rolodex.md`.
@@ -98,7 +98,7 @@ The crisp boundaries:
 |---|---|---|
 | `Sources/<your-paths>/` | indefinite (until you manually delete) | read-only to the agent |
 | `Sources/Watchlist/` | until you delete the ref (eviction is a state mark, never a file operation) | yours; the agent only adds the ref you ask for with `enable` |
-| `Domains/<X>/Resources/` or `Projects/<X>/Resources/` | as long as the entity is active; archived with it | hand-managed |
+| `Domains/<X>/Resources/` or `Projects/<X>/resources/` | as long as the entity is active; archived with it | hand-managed |
 | `Outbox/` | until you mark sent OR send manually | append + mark; rarely deleted |
 | `Inbox/` | transient (~14 days max) | drained regularly |
 

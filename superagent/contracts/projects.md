@@ -42,9 +42,11 @@ Projects/<slug>/
   history.md    — chronological log; H4 entries; newest at top
   rolodex.md    — project-scoped contact directory
   sources.md    — curated catalogue of Sources/ entries for this project
-  Resources/    — optional, lazily created — drafts, working files, agent artifacts
-  Sources/      — optional project-scoped reference library (per `contracts/sources.md` § 15.9)
+  resources/    — optional, lazily created — drafts, working files, agent artifacts
+  sources/      — optional project-scoped reference library (per `contracts/sources.md` § 15.9)
 ```
+
+**Every folder inside a project is lowercase**: `resources/`, `sources/`, and any other the project needs (`workstreams/`, `reports/`). A Domain's `Resources/` and the workspace's top-level folders keep their capitals. The tools find `resources/` and `sources/` in any letter case, so a workspace older than 0.36.0 keeps working until its migration renamed them; `validate` names a capital one. On a checkout that a sync tool carries to a disk that ignores letter case, a folder is renamed to another letter case in two steps, through a temporary name, with the sync settled between them: a second folder that differs only in case breaks the sync there.
 
 Templates: `superagent/templates/projects/<file>.md`.
 
@@ -120,6 +122,6 @@ This is how a kitchen-reno Project shows up in BOTH `Domains/Home/status.md` AND
 2. Update `_memory/projects-index.yaml.<row>.path` to point at the new location.
 3. Move the row from `projects-index.yaml.projects[]` to `projects-index.yaml.archived[]`.
 4. Tasks for this project remain in `_memory/todo.yaml` but are no longer surfaced (filtered by status: completed / cancelled).
-5. `Projects/<slug>/Sources/` (documents + `.meta.md` sidecars) moves with the project; the index rows follow the path move (`contracts/sources.md` § 15.6). A watcher tied to the project lives in the one workspace registry (`Sources/Watchlist/`) — set `watch.expires` to the target date so it retires with the project, or pause it with `enabled: false`.
+5. `Projects/<slug>/sources/` (documents + `.meta.md` sidecars) moves with the project; the index rows follow the path move (`contracts/sources.md` § 15.6). A watcher tied to the project lives in the one workspace registry (`Sources/Watchlist/`) — set `watch.expires` to the target date so it retires with the project, or pause it with `enabled: false`.
 
 Reversible: `mv Archive/<YYYY-MM>/Projects/<slug>/ Projects/<slug>/` and update the index. Cancelled projects follow the same archival path; they just never had completion criteria.

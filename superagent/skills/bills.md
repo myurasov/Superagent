@@ -74,7 +74,7 @@ User asked "mark <bill> paid", "I just paid <bill>":
 
 1. Resolve bill by id or fuzzy match on name. Confirm if multiple match.
 2. Ask for / infer payment date (default: today), amount paid (default: `amount`), confirmation number, source ("manual" or ingestor name), and **funding account** (default: `bills.yaml.<bill>.pay_from_account` when set; otherwise ask). If a finance ingestor is enabled, run the reconciler first (`uv run python -m superagent.tools.reconcile_transactions --days 30 --json`) and, when `bills_matched[]` holds this bill, offer its `matched_txn` (date / amount / payee) as the default answer before asking the user to type one.
-3. **Capture the confirmation artifact per `contracts/payment-confirmations.md`** — save the receipt / PDF / email / screenshot to the right `Sources/<Domain>/` (or `Projects/<project>/Resources/`) folder before writing the history row, so the next steps can record `confirmation_ref`.
+3. **Capture the confirmation artifact per `contracts/payment-confirmations.md`** — save the receipt / PDF / email / screenshot to the right `Sources/<Domain>/` (or `Projects/<project>/resources/`) folder before writing the history row, so the next steps can record `confirmation_ref`.
 4. Append to `bills.yaml.<bill>.history[]`:
 
    ```yaml

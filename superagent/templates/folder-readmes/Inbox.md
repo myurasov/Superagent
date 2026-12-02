@@ -23,7 +23,7 @@ Source documents NEVER end up under `Domains/<X>/` directly — they go under `S
 | Travel itinerary / boarding pass / passport scan | e.g. `Sources/Travel/<trip-slug>/` | `Domains/Travel/sources.md` (or active trip `Projects/<trip-slug>/sources.md`) |
 | Tax return / W-2 / 1099 | e.g. `Sources/Taxes/<year>/` | `Domains/Finances/sources.md` AND `Projects/tax-<year>/sources.md` |
 | Reference material (article you want to keep) | e.g. `Sources/Reference/` (or your notes app of choice) | `Domains/Self/sources.md` |
-| Working draft / scratch photo / quote spreadsheet | `Domains/<X>/Resources/` (or `Projects/<X>/Resources/`) | n/a (not a Source) |
+| Working draft / scratch photo / quote spreadsheet | `Domains/<X>/Resources/` (or `Projects/<X>/resources/`) | n/a (not a Source) |
 | Thing to send to someone | `Outbox/` after the agent drafts it | n/a |
 | Junk / one-off | Delete |
 

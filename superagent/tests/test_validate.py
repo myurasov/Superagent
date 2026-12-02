@@ -340,6 +340,36 @@ def test_validate_watchlist_refs_respect_user_casing_and_flag_collisions(framewo
     assert warns == []
 
 
+def test_a_capital_folder_inside_a_project_is_warned_about_and_still_read(
+        initialized_workspace: Path) -> None:
+    from superagent.tools.validate import (
+        project_dirs,
+        project_folder_warnings,
+        stray_ref_warnings,
+        watchlist_path,
+    )
+
+    ws = initialized_workspace
+    assert project_folder_warnings(ws) == [], "a fresh workspace has none"
+    for name in ("Resources", "Workstreams", "sources", "AT-004_Study", "reports"):
+        (ws / "Projects" / "x" / name).mkdir(parents=True)
+    (ws / "Projects" / "x" / "Sources.md").write_text("a file is no folder\n")
+    (ws / "Projects" / "README.md").write_text("# Projects\n")
+    (ws / "Domains" / "Home" / "Resources").mkdir(parents=True)
+    assert project_folder_warnings(ws) == [
+        "Projects/x/Resources/: a folder inside a project is lowercase (`resources/`); "
+        "the 0.36.0 migration renames it",
+        "Projects/x/Workstreams/: a folder inside a project is lowercase (`workstreams/`); "
+        "the 0.36.0 migration renames it",
+    ], "the folders the framework names; a Domain's Resources/ and an agent's own names are left"
+    assert [p.name for p in project_dirs(ws / "Projects" / "x", "resources")] == ["Resources"]
+    assert project_dirs(ws / "Projects" / "x", "plans") == [] and project_dirs(ws / "Projects" / "none", "sources") == []
+    # The capital folder is still swept for stray refs until the migration ran.
+    (ws / "Projects" / "x" / "Resources" / "receipt.pdf.ref.md").write_text("---\npayee: x\n---\n")
+    assert [w.split(":")[0] for w in stray_ref_warnings(ws, watchlist_path(ws))] == [
+        "Projects/x/Resources/receipt.pdf.ref.md"]
+
+
 def test_stray_ref_and_ref_txt_warnings(framework_dir: Path, initialized_workspace: Path) -> None:
     from superagent.tools.validate import stray_ref_warnings, watchlist_path
 
@@ -350,21 +380,21 @@ def test_stray_ref_and_ref_txt_warnings(framework_dir: Path, initialized_workspa
     (ws / "Sources" / "Vehicles" / "manual.pdf.meta.md").write_text("---\ntitle: fine sidecar\n---\n")
     (ws / "Sources" / "notes").mkdir()
     (ws / "Sources" / "notes" / "loose.ref.txt").write_text("https://example.com\n")
-    (ws / "Projects" / "x" / "Sources").mkdir(parents=True)
-    (ws / "Projects" / "x" / "Sources" / "Portal.ref.md").write_text("---\ntitle: misplaced\n---\n")
-    # Payment-confirmation sidecars live under a project's Resources/ (contracts/payment-confirmations.md).
-    (ws / "Projects" / "x" / "Resources" / "orders").mkdir(parents=True)
-    (ws / "Projects" / "x" / "Resources" / "orders" / "receipt.pdf").write_text("%PDF\n")
-    (ws / "Projects" / "x" / "Resources" / "orders" / "receipt.pdf.ref.md").write_text("---\npayee: x\n---\n")
+    (ws / "Projects" / "x" / "sources").mkdir(parents=True)
+    (ws / "Projects" / "x" / "sources" / "Portal.ref.md").write_text("---\ntitle: misplaced\n---\n")
+    # Payment-confirmation sidecars live under a project's resources/ (contracts/payment-confirmations.md).
+    (ws / "Projects" / "x" / "resources" / "orders").mkdir(parents=True)
+    (ws / "Projects" / "x" / "resources" / "orders" / "receipt.pdf").write_text("%PDF\n")
+    (ws / "Projects" / "x" / "resources" / "orders" / "receipt.pdf.ref.md").write_text("---\npayee: x\n---\n")
     (ws / "Sources" / "Watchlist" / "Ok.ref.md").write_text(_watch_ref("watch:\n  type: url\n  url: https://e.com\n"))
     warns = stray_ref_warnings(ws, watchlist_path(ws))
     assert len(warns) == 4
-    assert any(w.startswith("Projects/x/Resources/orders/receipt.pdf.ref.md: stray .ref.md")
-               and "receipt.pdf.meta.md" in w for w in warns), "Resources/ is swept too"
+    assert any(w.startswith("Projects/x/resources/orders/receipt.pdf.ref.md: stray .ref.md")
+               and "receipt.pdf.meta.md" in w for w in warns), "resources/ is swept too"
     assert any(w.startswith("Sources/Vehicles/manual.pdf.ref.md: stray .ref.md outside the registry")
                and "manual.pdf.meta.md" in w for w in warns)
     assert any(w.startswith("Sources/notes/loose.ref.txt: `.ref.txt` is no longer supported") for w in warns)
-    assert any(w.startswith("Projects/x/Sources/Portal.ref.md: stray .ref.md") for w in warns)
+    assert any(w.startswith("Projects/x/sources/Portal.ref.md: stray .ref.md") for w in warns)
 
 
 def test_validate_main_reports_registry_errors(framework_dir: Path, initialized_workspace: Path,

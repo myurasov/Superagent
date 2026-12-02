@@ -4,7 +4,7 @@
 """Sources index manager for Superagent.
 
 Implements the derived-index contract documented in `contracts/sources.md` § 15.6.
-The filesystem under `Sources/` (and per-project `Projects/<slug>/Sources/`)
+The filesystem under `Sources/` (and per-project `Projects/<slug>/sources/`)
 is the source of truth; `_memory/sources-index.yaml` is a derived view that
 this module rebuilds on demand.
 
@@ -60,7 +60,13 @@ from typing import Any
 import yaml
 
 from superagent.tools.syncnames import is_sync_artifact
-from superagent.tools.validate import DEFAULT_WATCHLIST_PATH, META_SUFFIX, REF_SUFFIX
+from superagent.tools.validate import (
+    DEFAULT_WATCHLIST_PATH,
+    META_SUFFIX,
+    PROJECT_SOURCES_DIR,
+    REF_SUFFIX,
+    project_dirs,
+)
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -265,7 +271,7 @@ def category_from_path(rel_path: str) -> str:
 
     `Sources/vehicles/camry-title.pdf` → `vehicles`
     `Sources/loose-file.md`            → `""`
-    `Projects/tax-2025/Sources/return.pdf` → `taxes` heuristic miss → `""`
+    `Projects/tax-2025/sources/return.pdf` → `taxes` heuristic miss → `""`
                                        (project rows carry related_project anyway).
     """
     parts = rel_path.split("/")
@@ -332,7 +338,12 @@ def parse_canonical_ref(path: Path) -> tuple[dict[str, Any] | None, str]:
 # ---------------------------------------------------------------------------
 
 def iter_source_roots(workspace: Path) -> list[Path]:
-    """Yield the Sources/ root + every Projects/<slug>/Sources/ that exists."""
+    """Yield the Sources/ root + every Projects/<slug>/sources/ that exists.
+
+    A project's folder is lowercase (contracts/projects.md). It is found in
+    any letter case, by its name on disk, so a workspace whose 0.36.0
+    migration has not run yet keeps its project documents in the index.
+    """
     roots: list[Path] = []
     primary = workspace / SOURCES_DIRNAME
     if primary.is_dir():
@@ -340,9 +351,7 @@ def iter_source_roots(workspace: Path) -> list[Path]:
     projects = workspace / "Projects"
     if projects.is_dir():
         for proj in sorted(projects.iterdir()):
-            sub = proj / SOURCES_DIRNAME
-            if sub.is_dir():
-                roots.append(sub)
+            roots.extend(project_dirs(proj, PROJECT_SOURCES_DIR))
     return roots
 
 
@@ -414,9 +423,9 @@ def _empty_row() -> dict[str, Any]:
 
 
 def _project_slug_from_path(rel_path: str) -> str | None:
-    """If `rel_path` is under `Projects/<slug>/Sources/`, return `<slug>`."""
+    """If `rel_path` is under `Projects/<slug>/sources/` (in any letter case), return `<slug>`."""
     parts = rel_path.split("/")
-    if len(parts) >= 3 and parts[0] == "Projects" and parts[2] == SOURCES_DIRNAME:
+    if len(parts) >= 3 and parts[0] == "Projects" and parts[2].lower() == PROJECT_SOURCES_DIR:
         return parts[1]
     return None
 

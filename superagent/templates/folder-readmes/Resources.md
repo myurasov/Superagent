@@ -1,6 +1,6 @@
 # `Resources/` — drafts, working files, and generated artifacts
 
-Lives inside a `Domains/<domain>/` or `Projects/<project>/` folder. Created lazily — the first time a skill (or you) drops a working file for that domain / project, the folder appears.
+Lives inside a `Domains/<domain>/` or `Projects/<project>/` folder. Inside a project it is spelled `resources/`: every folder inside a project is lowercase. Created lazily — the first time a skill (or you) drops a working file for that domain / project, the folder appears.
 
 ## What `Resources/` is for
 
@@ -47,7 +47,7 @@ Domains/Home/Resources/
   drafts/
     contractor-email.md          # draft email you'll send tomorrow
 
-Projects/kitchen-reno-2026/Resources/
+Projects/kitchen-reno-2026/resources/
   layout-sketch.jpg              # sketch you doodled while planning
   bid-comparison.md              # working comparison of three bids
   before-photos/                 # before-renovation state

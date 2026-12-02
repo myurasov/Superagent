@@ -72,9 +72,9 @@ The exact sub-folder layout under `Sources/` is **user-defined** (per `contracts
 `YYYY-MM-DD-<payee-slug>-<purpose-slug>.<ext>`
 Examples: `2026-05-11-pge-electric-confirmation.pdf`, `2026-q1-irs-estimated-tax-confirmation.pdf`, `2026-05-11-dr-smith-dental-copay.pdf`.
 
-### 3.2 `workspace/Projects/<project>/Resources/` — project-scoped / time-bounded payments
+### 3.2 `workspace/Projects/<project>/resources/` — project-scoped / time-bounded payments
 
-Use the project's `Resources/` folder when the payment is bound to a time-limited project and has no independent long-term value once the project closes. Examples:
+Use the project's `resources/` folder when the payment is bound to a time-limited project and has no independent long-term value once the project closes. Examples:
 
 - single-purpose purchases for a project (parts, tools, supplies, one-off contractor payments under the project budget)
 - registration fees for events tied to a project
@@ -189,7 +189,7 @@ Before writing a new confirmation, run the local-first read order (`contracts/lo
 
 ## 7. Project archival hand-off
 
-When a project's lifecycle moves to `completed → archived` (per `contracts/projects.md`), the `projects` skill MUST scan `Projects/<project>/Resources/` for payment confirmations and ask the user, per artifact, whether to:
+When a project's lifecycle moves to `completed → archived` (per `contracts/projects.md`), the `projects` skill MUST scan `Projects/<project>/resources/` for payment confirmations and ask the user, per artifact, whether to:
 
 - **Promote to Sources** (capital improvements, tax-relevant receipts, warranty-relevant invoices, professional-development claims) — moves the file (and its `.meta.md` sidecar, if any) under the appropriate `Sources/<Domain>/`, updates `documents-index.yaml`, and rewrites the project's `sources.md` row and `history.md` link to the new path (no breadcrumb file is left behind — a `.ref.md` is a watcher, never a pointer).
 - **Leave in project archive** (genuinely time-bound and uninteresting once the project closes).
@@ -203,7 +203,7 @@ Default proposal: promote when the receipt's `purpose` slug matches `tax`, `home
 
 - **Silent skipping** — "this is small, the user wouldn't want a file". WRONG. Capture by **what** the payment is, not the dollar amount.
 - **Chat-only memory** — quoting the confirmation in the reply and not saving a file. WRONG. The reply is ephemeral; the workspace is canonical.
-- **Duplicate files** — saving the same receipt to both `Sources/<Domain>/` and `Projects/<project>/Resources/`. WRONG. One canonical copy + cross-link.
+- **Duplicate files** — saving the same receipt to both `Sources/<Domain>/` and `Projects/<project>/resources/`. WRONG. One canonical copy + cross-link.
 - **Skipping the index refresh** — saving the file and not running `sources_index refresh`. WRONG. The next local-first read will miss the new artifact.
 - **Skipping `confirmation_ref`** — adding the bill-history row without the path to the saved file. WRONG. The reconciliation skill will not be able to find the underlying artifact later.
 - **Routing sensitive content to `Sources/`** — full SSN, full account number, full card number, medical details. WRONG. Route through `contracts/sensitive-tier.md`.

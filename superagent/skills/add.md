@@ -350,7 +350,7 @@ Per `contracts/sensitive-tier.md` and `contracts/visibility.md`:
    > "Want me to file this in the library first? I'll suggest `Sources/<category>/<filename>` — you can pick another path."
 
    On `yes`: hand the file to `add-source --to-domain <inferred>` (which places it, adds the row to the domain's `sources.md`, and refreshes `_memory/sources-index.yaml`), then set `documents-index.yaml.<doc>.path` to the placed `Sources/<...>` path. This skill never moves or copies the file itself (boundary in § 1).
-3. **Payment receipts.** When `kind: receipt` and the receipt represents a payment (vs. a purchase warranty), the canonical capture path is `contracts/payment-confirmations.md`, NOT this skill. That contract decides destination (`Sources/<Domain>/` vs `Projects/<project>/Resources/`), cross-links to `bills.yaml` / `subscriptions.yaml` / `appointments.yaml`, and calls this skill only for long-lived receipts that warrant a `documents-index.yaml` row (taxes, large medical, property, vehicle major service). Routine bill-payment confirmations skip the `documents-index` row.
+3. **Payment receipts.** When `kind: receipt` and the receipt represents a payment (vs. a purchase warranty), the canonical capture path is `contracts/payment-confirmations.md`, NOT this skill. That contract decides destination (`Sources/<Domain>/` vs `Projects/<project>/resources/`), cross-links to `bills.yaml` / `subscriptions.yaml` / `appointments.yaml`, and calls this skill only for long-lived receipts that warrant a `documents-index.yaml` row (taxes, large medical, property, vehicle major service). Routine bill-payment confirmations skip the `documents-index` row.
 
 ## 8. Domain files and reflection
 

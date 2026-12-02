@@ -59,7 +59,7 @@ Boundaries — route elsewhere when one of these fits better:
 
 - **Tied to a Domain or tracked Project** → work under
   `workspace/Domains/<domain>/Resources/` or
-  `workspace/Projects/<slug>/Resources/` and log to that entity's
+  `workspace/Projects/<slug>/resources/` and log to that entity's
   `history.md`. A task folder is for work with no such home.
 - **A to-do item to track, not work to do now** → the `todo` skill
   (`_memory/todo.yaml`). `tasks/` holds *working folders*, not the task

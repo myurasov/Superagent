@@ -3,7 +3,7 @@
 #
 # This file is REBUILT FROM THE FILESYSTEM by `tools/sources_index.py refresh`
 # whenever the agent reads it and the filesystem has changed. The filesystem
-# under `Sources/` (and per-project `Projects/<slug>/Sources/`) is the source
+# under `Sources/` (and per-project `Projects/<slug>/sources/`) is the source
 # of truth; this index is a derived view.
 #
 # What persists across refreshes (preserved by id):

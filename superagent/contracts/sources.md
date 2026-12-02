@@ -40,11 +40,11 @@ Sources/
 
 A "category" is just a folder name (or any tag in `_memory/sources-index.yaml.<row>.tags`). It is not enforced by the layout.
 
-Per-Project copies of the same model may exist at `Projects/<slug>/Sources/`. Same rules: user-defined layout, indexed into the workspace-level `_memory/sources-index.yaml` with `related_project: <slug>` set on each row. There is one registry only — watchers live under the workspace-level `Sources/Watchlist/`, never under a project's `Sources/`; a project-scoped watcher sets `related_project` instead.
+Per-Project copies of the same model may exist at `Projects/<slug>/sources/`. Same rules: user-defined layout, indexed into the workspace-level `_memory/sources-index.yaml` with `related_project: <slug>` set on each row. There is one registry only — watchers live under the workspace-level `Sources/Watchlist/`, never under a project's `Sources/`; a project-scoped watcher sets `related_project` instead.
 
 ### 15.2 Source-of-truth: the filesystem
 
-The filesystem under `Sources/` (and per-project `Projects/<slug>/Sources/`) is **canonical**. `_memory/sources-index.yaml` is a **derived view** that the agent rebuilds on demand.
+The filesystem under `Sources/` (and per-project `Projects/<slug>/sources/`) is **canonical**. `_memory/sources-index.yaml` is a **derived view** that the agent rebuilds on demand.
 
 This means:
 
@@ -113,7 +113,7 @@ Skills that violate this — e.g. that go to a live MCP for a document the libra
 `_memory/sources-index.yaml` is **derived**. The agent rebuilds it on demand via `tools/sources_index.py refresh`, which:
 
 1. Reads `_memory/sources-index.yaml.last_filesystem_scan` (ISO 8601).
-2. Walks `Sources/` (and `Projects/*/Sources/`) and computes `max_mtime` across all eligible files.
+2. Walks `Sources/` (and `Projects/*/sources/`) and computes `max_mtime` across all eligible files.
 3. **If `max_mtime <= last_filesystem_scan`**: no-op. Returns immediately.
 4. **Else** rescans:
    - Enumerate every file under `Sources/` excluding `README.md` files (workspace root and `Watchlist/`) and dotfiles.
@@ -155,4 +155,4 @@ Every operation that touches `Sources/`:
 
 ### 15.9 Project-scoped Sources
 
-A Project may have its own `Projects/<slug>/Sources/` with the same model: documents plus optional `.meta.md` sidecars, user-defined layout. The index is still the workspace-level `_memory/sources-index.yaml`, but per-project sources carry `related_project: <slug>`. When the project is archived the folder moves with it and the rows follow the path move (§ 15.6). Watchers are never project-scoped by location — they live in the one registry and point at the project via `related_project`.
+A Project may have its own `Projects/<slug>/sources/` with the same model: documents plus optional `.meta.md` sidecars, user-defined layout. The index is still the workspace-level `_memory/sources-index.yaml`, but per-project sources carry `related_project: <slug>`. When the project is archived the folder moves with it and the rows follow the path move (§ 15.6). Watchers are never project-scoped by location — they live in the one registry and point at the project via `related_project`.

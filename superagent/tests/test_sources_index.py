@@ -72,14 +72,14 @@ def test_stray_ref_outside_the_registry_warns_and_is_not_indexed(initialized_wor
     ref = initialized_workspace / "Sources" / "finance" / "fidelity.ref.md"
     _write(ref, "---\nref_version: 2\ntitle: Fidelity 401k portal\nwatch:\n  type: url\n"
                 "  url: \"https://401k.fidelity.com/dashboard\"\n---\n")
-    _write(initialized_workspace / "Projects" / "x" / "Sources" / "Portal.ref.md",
+    _write(initialized_workspace / "Projects" / "x" / "sources" / "Portal.ref.md",
            "---\nref_version: 2\ntitle: p\nwatch: {type: url, url: https://x}\n---\n")
     index, warnings = _refresh(initialized_workspace)
     paths = {r["path"] for r in index["sources"] if r.get("id")}
     assert "Sources/finance/fidelity.ref.md" not in paths
-    assert "Projects/x/Sources/Portal.ref.md" not in paths
+    assert "Projects/x/sources/Portal.ref.md" not in paths
     assert sorted(warnings) == [
-        "Projects/x/Sources/Portal.ref.md: stray .ref.md outside the registry — a .ref.md is a "
+        "Projects/x/sources/Portal.ref.md: stray .ref.md outside the registry — a .ref.md is a "
         "watcher definition (Sources/Watchlist/); document metadata belongs in `<doc>.<ext>.meta.md`; "
         "not indexed",
         "Sources/finance/fidelity.ref.md: stray .ref.md outside the registry — a .ref.md is a "
@@ -122,15 +122,15 @@ def test_meta_sidecar_does_not_create_separate_row(initialized_workspace: Path) 
 
 
 def test_meta_sidecar_form_b_and_project_scoped(initialized_workspace: Path) -> None:
-    """`<stem>.meta.md` next to `<stem>.<ext>` works too, including under Projects/*/Sources/."""
-    doc = initialized_workspace / "Projects" / "tax-2025" / "Sources" / "w2.pdf"
+    """`<stem>.meta.md` next to `<stem>.<ext>` works too, including under Projects/*/sources/."""
+    doc = initialized_workspace / "Projects" / "tax-2025" / "sources" / "w2.pdf"
     _write(doc, "%PDF\n")
     _write(doc.with_name("w2.meta.md"), "---\ntitle: 2025 W-2\ntags: [taxes]\n---\n")
     index, warnings = _refresh(initialized_workspace)
     assert warnings == []
     rows = {r["path"]: r for r in index["sources"] if r.get("id")}
-    assert "Projects/tax-2025/Sources/w2.meta.md" not in rows
-    row = rows["Projects/tax-2025/Sources/w2.pdf"]
+    assert "Projects/tax-2025/sources/w2.meta.md" not in rows
+    row = rows["Projects/tax-2025/sources/w2.pdf"]
     assert row["title"] == "2025 W-2" and row["tags"] == ["taxes"] and row["related_project"] == "tax-2025"
 
 
@@ -246,12 +246,26 @@ def test_leftover_cache_subtree_excluded_from_index(initialized_workspace: Path)
     )
 
 
+def test_a_projects_capital_sources_folder_is_still_read(initialized_workspace: Path) -> None:
+    """A workspace whose 0.36.0 migration has not run keeps its project documents in the index."""
+    from superagent.tools.sources_index import iter_source_roots, refresh
+
+    doc = initialized_workspace / "Projects" / "old-style" / "Sources" / "contract.pdf"
+    _write(doc, "%PDF\n")
+    _write(initialized_workspace / "Projects" / "README.md", "# Projects\n")
+    roots = [r.relative_to(initialized_workspace).as_posix() for r in iter_source_roots(initialized_workspace)]
+    assert roots == ["Sources", "Projects/old-style/Sources"], "found by its name on disk, once"
+    row = next(r for r in refresh(initialized_workspace)["sources"] if r["path"].endswith("contract.pdf"))
+    assert row["path"] == "Projects/old-style/Sources/contract.pdf"
+    assert row["related_project"] == "old-style"
+
+
 def test_project_scoped_sources_indexed_with_related_project(
     initialized_workspace: Path,
 ) -> None:
     from superagent.tools.sources_index import refresh
 
-    doc = initialized_workspace / "Projects" / "tax-2025" / "Sources" / "draft.pdf"
+    doc = initialized_workspace / "Projects" / "tax-2025" / "sources" / "draft.pdf"
     _write(doc, "%PDF draft\n")
     index = refresh(initialized_workspace)
     rows = index["sources"]

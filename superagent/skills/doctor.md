@@ -83,7 +83,7 @@ Surface; offer `mark disposed` (asks for date / reason / proceeds) or `keep`.
 
 ## 3. Stale Resources/
 
-Find files in `Domains/<domain>/Resources/` and `Projects/<slug>/Resources/` where mtime > 24 months ago AND no reference in any index.
+Find files in `Domains/<domain>/Resources/` and `Projects/<slug>/resources/` where mtime > 24 months ago AND no reference in any index.
 
 Surface; offer `archive` (move to `Archive/<YYYY-MM>/_doctor-resources/`) or `keep`.
 
