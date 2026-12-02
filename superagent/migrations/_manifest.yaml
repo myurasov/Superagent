@@ -5,7 +5,7 @@
 #
 # Citation form: `migrations/<to_version>.md`.
 schema_version: 1
-generated_at: '2026-12-01T09:39:07+00:00'
+generated_at: '2026-12-02T23:54:01+00:00'
 migrations:
 - to_version: 0.2.0
   from_version: 0.1.0
@@ -268,3 +268,11 @@ migrations:
   breaking: false
   revertible: true
   estimated_duration: <1 minute
+- to_version: 0.36.0
+  from_version: 0.35.0
+  file: 0.36.0.md
+  title: 'Lowercase folders inside a project: resources/, sources/, workstreams/'
+  breaking: false
+  revertible: true
+  estimated_duration: <1 minute on a workspace that is lowercase already; two runs
+    with a sync between them otherwise
