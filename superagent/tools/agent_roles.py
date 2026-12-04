@@ -317,6 +317,33 @@ def row_id(prefix: str, name: str, row: Any = None) -> str:
     return agent_id(prefix, name)
 
 
+#: The longest description a registry row may carry (about five words fit well inside it).
+DESCRIPTION_MAX_CHARS = 60
+#: Characters a row's description leaves out: it is placed inside a quoted line of the start prompt.
+DESCRIPTION_REFUSED = '"`\\'
+
+
+def description_problem(value: Any) -> str | None:
+    """Why `value` cannot be the description on an agent's registry row; None when it can.
+
+    The description is the line the agent shows under on Autocode: about five
+    words that say what it does. It is one line of at most
+    `DESCRIPTION_MAX_CHARS` characters, with no double quote, backtick or
+    backslash.
+    """
+    if not isinstance(value, str) or not value.strip():
+        return "a description is a line of text (about five words that say what the agent does)"
+    text = value.strip()
+    if "\n" in text or "\r" in text:
+        return "a description is one line"
+    if len(text) > DESCRIPTION_MAX_CHARS:
+        return (f"the description has {len(text)} characters: keep it to about five words, "
+                f"{DESCRIPTION_MAX_CHARS} characters at most")
+    if set(text) & set(DESCRIPTION_REFUSED):
+        return "the description holds a double quote, a backtick or a backslash: leave them out"
+    return None
+
+
 def resolve_id(name: str, roles: list[Role], prefix: str, *, dev: bool = False) -> str:
     """The id for an instance name (`updater`, `updater:dev`, `project:<slug>`).
 

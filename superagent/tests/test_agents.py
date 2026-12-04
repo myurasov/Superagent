@@ -74,7 +74,7 @@ def test_roster_of_a_fresh_workspace(initialized_workspace: Path) -> None:
     project = next(r for r in data["roles"] if r["name"] == "project")
     assert project["instances"] == 0 and project["dev_id"] == "sa:project:dev"
     lines = ag.render_roster(data)
-    assert lines[0].split() == ["ID", "ROLE", "KIND", "STATUS", "HOST", "DEV", "TWIN"]
+    assert lines[0].split() == ["ID", "ROLE", "KIND", "STATUS", "HOST", "DEV", "TWIN", "DESCRIPTION"]
     assert lines[-1].startswith("sa:project:<slug>") and "no agent yet" in lines[-1]
 
 
@@ -221,6 +221,70 @@ def test_an_id_name_that_cannot_be_one_is_refused(initialized_workspace: Path,
     assert "`project:reno-kitchen`: 'elsewhere:x' is not an id name" in errors
     assert "`project:garden` and `project:reno-bath` have the same id, sa:project:garden" in errors
     assert {a["name"]: a["id"] for a in data["agents"]}["project:reno-kitchen"] == "sa:project:reno-kitchen"
+
+
+def test_a_row_carries_the_description_an_agent_registers_with(initialized_workspace: Path,
+                                                              capsys: pytest.CaptureFixture[str]) -> None:
+    ws = initialized_workspace
+    row = ag.set_row(ws, "project:kitchen-reno", description="  Kitchen   bids, permit, schedule ", now=NOW)
+    assert row["description"] == "Kitchen bids, permit, schedule", "one line, single spaces"
+    ag.set_row(ws, "project:garden", now=NOW)
+    data = ag.roster(ws)
+    assert data["errors"] == []
+    by_name = {a["name"]: a for a in data["agents"]}
+    kitchen, garden = by_name["project:kitchen-reno"], by_name["project:garden"]
+    assert kitchen["row_description"] == kitchen["registers_as"] == "Kitchen bids, permit, schedule"
+    assert garden["row_description"] is None and garden["registers_as"] == "Project: garden", (
+        "a project agent with no description gets a short form from its project")
+    updater = by_name["updater"]
+    assert updater["row_description"] is None and updater["registers_as"] == updater["description"][:160], (
+        "any other agent registers with its role's description")
+    lines = ag.render_roster(data)
+    assert next(line for line in lines if line.startswith("sa:project:kitchen-reno")).endswith(
+        "  Kitchen bids, permit, schedule")
+    assert next(line for line in lines if line.startswith("sa:project:garden")).endswith("sa:project:dev     -")
+    # the project's name in the index makes the short form
+    (ws / "_memory" / "projects-index.yaml").write_text(yaml.safe_dump({"projects": [
+        {"id": "garden", "name": 'Garden  "makeover" 2027'}, {"id": "kitchen-reno", "name": "Kitchen"}]}))
+    assert ag.project_name(ws, "garden") == 'Garden "makeover" 2027' and ag.project_name(ws, "none") is None
+    by_name = {a["name"]: a for a in ag.roster(ws)["agents"]}
+    assert by_name["project:garden"]["registers_as"] == "Project: Garden makeover 2027"
+    assert by_name["project:kitchen-reno"]["registers_as"] == "Kitchen bids, permit, schedule", "the row wins"
+    # the command sets it for any agent with a row, and an empty value clears it
+    code, out, _err = _run(["set", "updater", "--description", "Fetches mail and bank feeds"], ws, capsys)
+    assert code == 0 and out.strip().endswith(', description "Fetches mail and bank feeds"')
+    roster = ag.roster(ws)
+    assert {a["name"]: a for a in roster["agents"]}["updater"]["registers_as"] == "Fetches mail and bank feeds"
+    role = next(r for r in ag.ar.collect(ag.FRAMEWORK, ws)[0] if r.name == "updater")
+    stored = next(r for r in ag.load_registry(ws)[0] if r["name"] == "updater")
+    assert ag.registration_description(ws, role, "updater:dev", stored, dev=True) == role.description[:160], (
+        "a dev twin has no row of its own")
+    assert _run(["set", "updater", "--description", ""], ws, capsys)[0] == 0
+    assert next(r for r in ag.load_registry(ws)[0] if r["name"] == "updater").get("description") is None
+    assert ag.set_row(ws, "project:garden", description="   ", now=NOW).get("description") is None
+
+
+def test_a_description_that_cannot_be_one_is_refused(initialized_workspace: Path,
+                                                     capsys: pytest.CaptureFixture[str]) -> None:
+    ws = initialized_workspace
+    ag.set_row(ws, "project:garden", description="Garden beds and irrigation", now=NOW)
+    for value, why in (("x" * 61, "61 characters"), ("two\nlines", "one line"),
+                       ('Garden "beds"', "double quote"), ("Garden `beds`", "backtick"),
+                       ("Garden \\ beds", "backslash")):
+        with pytest.raises(ag.ar.AgentError, match=why):
+            ag.set_row(ws, "project:garden", description=value, now=NOW)
+    assert ag.ar.description_problem("x" * 60) is None and ag.ar.description_problem(5) is not None
+    code, out, err = _run(["set", "project:garden", "--description", "x" * 80], ws, capsys)
+    assert code == 2 and out == "" and "keep it to about five words" in err
+    assert next(r for r in ag.load_registry(ws)[0] if r["name"] == "project:garden")["description"] == (
+        "Garden beds and irrigation"), "a refused value changes nothing"
+    # A row edited by hand: the problem is named, and the agent registers with the short form.
+    _registry(ws, [{"name": "project:garden", "role": "project", "description": "x" * 80}])
+    data = ag.roster(ws)
+    assert "`project:garden`: the description has 80 characters" in "\n".join(data["errors"])
+    garden = next(a for a in data["agents"] if a["name"] == "project:garden")
+    assert (garden["name"], garden["row_description"], garden["registers_as"]) == (
+        "project:garden", None, "Project: garden")
 
 
 # ------------------------------------------------------------------- duties

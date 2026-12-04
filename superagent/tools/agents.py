@@ -99,7 +99,8 @@ REGISTRY_REL = "_memory/agents.yaml"
 PROJECTS_INDEX_REL = "_memory/projects-index.yaml"
 REGISTRY_KEY = "agents"
 #: Row fields `set` may write. Grants (`wakes`) go through `grant` only.
-ROW_FIELDS = ("host", "model", "variant", "daily_usd", "status", "project", "notes", "id_name")
+ROW_FIELDS = ("host", "model", "variant", "daily_usd", "status", "project", "notes", "id_name",
+              "description")
 REGISTRY_SKELETON = "schema_version: 1\nlast_updated: null\n"
 STATUSES = ("off", "active", "dormant", "paused", "retired")
 #: Statuses of an agent a message reaches: a session holds it.
@@ -208,6 +209,8 @@ def roster(workspace: Path, framework: Path = FRAMEWORK) -> dict[str, Any]:
             problem = ar.id_name_problem(row["id_name"], name)
             if problem:
                 errors.append(f"{REGISTRY_REL}: `{name}`: {problem}")
+        if row.get("description") is not None and ar.description_problem(row["description"]):
+            errors.append(f"{REGISTRY_REL}: `{name}`: {ar.description_problem(row['description'])}")
         agents.append({
             "id": ar.row_id(prefix, name, row),
             "name": name,
@@ -228,6 +231,8 @@ def roster(workspace: Path, framework: Path = FRAMEWORK) -> dict[str, Any]:
             "dev_model": dev_model,
             "dev_variant": dev_variant,
             "description": role.description,
+            "row_description": _row_description(row),
+            "registers_as": registration_description(workspace, role, name, row),
         })
 
     for role in roles:
@@ -273,16 +278,57 @@ def roster(workspace: Path, framework: Path = FRAMEWORK) -> dict[str, Any]:
     }
 
 
+def _row_description(row: Any) -> str | None:
+    """The description on a registry row, when it carries one that can be one."""
+    value = row.get("description") if isinstance(row, dict) else None
+    return value.strip() if value and ar.description_problem(value) is None else None
+
+
+def project_name(workspace: Path, slug: str) -> str | None:
+    """The `name` of the Project `slug` in `_memory/projects-index.yaml`; None when it has none."""
+    try:
+        data = yaml.load((workspace / PROJECTS_INDEX_REL).read_text(encoding="utf-8"), Loader=_LOADER)
+    except (OSError, yaml.YAMLError):
+        return None
+    listed = data.get("projects") if isinstance(data, dict) else None
+    entry = next((p for p in listed or [] if isinstance(p, dict) and str(p.get("id")) == slug), None)
+    name = (entry or {}).get("name")
+    return " ".join(name.split()) if isinstance(name, str) and name.strip() else None
+
+
+def registration_description(workspace: Path, role: ar.Role, name: str, row: Any = None, *,
+                             dev: bool = False) -> str:
+    """The description the agent `name` registers with on Autocode (`contracts/agents.md` § 4).
+
+    The description on its registry row. A project agent whose row has none
+    gets a short form built from its Project's name (`Project: Kitchen
+    renovation`), or from the slug when the index names none. Any other
+    agent, and every dev twin, registers with its role's description.
+    """
+    described = None if dev else _row_description(row)
+    if described:
+        return described
+    try:
+        _role, slug, is_dev = ar.split_instance(name)
+    except ar.AgentError:
+        slug, is_dev = None, False
+    if dev or is_dev or role.kind != "project" or not slug:
+        return role.description[:160]
+    label = project_name(workspace, slug) or slug.replace("-", " ")
+    label = "".join(ch for ch in label if ch not in ar.DESCRIPTION_REFUSED)
+    return f"Project: {label}"[:ar.DESCRIPTION_MAX_CHARS].rstrip()
+
+
 def render_roster(data: dict[str, Any]) -> list[str]:
     """The roster as an aligned text table."""
-    rows = [("ID", "ROLE", "KIND", "STATUS", "HOST", "DEV TWIN")]
+    rows = [("ID", "ROLE", "KIND", "STATUS", "HOST", "DEV TWIN", "DESCRIPTION")]
     for agent in data["agents"]:
         rows.append((agent["id"], agent["role"], agent["kind"], agent["status"],
-                     agent["host"] or "-", agent["dev_id"]))
+                     agent["host"] or "-", agent["dev_id"], agent.get("row_description") or "-"))
     for role in data["roles"]:
         if role["kind"] == "project" and not role["instances"]:
             rows.append((f"{data['prefix']}:{role['name']}:<slug>", role["name"], role["kind"],
-                         "no agent yet", "-", role["dev_id"]))
+                         "no agent yet", "-", role["dev_id"], "-"))
     widths = [max(len(r[i]) for r in rows) for i in range(len(rows[0]))]
     lines = ["  ".join(cell.ljust(widths[i]) for i, cell in enumerate(row)).rstrip() for row in rows]
     for agent in data["agents"]:
@@ -998,18 +1044,32 @@ def _checked_id_name(workspace: Path, agent: str, value: Any) -> str | None:
     return str(value)
 
 
+def _checked_description(value: Any) -> str | None:
+    """`value` as the description to store on a row; None (an empty value) clears it."""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    problem = ar.description_problem(value)
+    if problem:
+        raise ar.AgentError(problem)
+    return " ".join(str(value).split())
+
+
 def set_row(workspace: Path, agent: str, *, framework: Path = FRAMEWORK,
             now: dt.datetime | None = None, source: str = "agents", **fields: Any) -> dict[str, Any]:
     """Create or update the registry row of `agent` (its instance name); return the row.
 
     `fields` may hold `host`, `model`, `variant`, `daily_usd`, `status`,
-    `project`, `notes`, `id_name`; a field that is not given keeps its value.
+    `project`, `notes`, `id_name`, `description`; a field that is not given
+    keeps its value.
     A new row starts `off`, and the row of a project agent names its Project
     (`project:<slug>`) unless told otherwise. `id_name` is the name a project
     agent's id is built from once the owner gave it another id than its name
-    gives; an empty value clears it. Grants are never written here (`grant`).
+    gives; an empty value clears it. `description` is the line the agent
+    registers with on Autocode, about five words that say what it does; an
+    empty value clears it. Grants are never written here (`grant`).
     Raises AgentError for a dev twin, an unknown role, a field that is not a
-    row field, a status that is not one, or an id name that cannot be one.
+    row field, a status that is not one, or an id name or a description that
+    cannot be one.
     """
     now = now or cadence.now_local()
     role = _resolve_agent(workspace, framework, agent)
@@ -1021,6 +1081,8 @@ def set_row(workspace: Path, agent: str, *, framework: Path = FRAMEWORK,
         raise ar.AgentError(f"status {fields['status']!r} is not one of {', '.join(STATUSES)}")
     if "id_name" in fields:
         fields["id_name"] = _checked_id_name(workspace, agent, fields["id_name"])
+    if "description" in fields:
+        fields["description"] = _checked_description(fields["description"])
     stamp = now.isoformat(timespec="seconds")
     path, rows = _registry_rows(workspace)
     index = _row_index(rows, agent)
@@ -1130,6 +1192,10 @@ def build_parser() -> argparse.ArgumentParser:
     st.add_argument("--id-name", default=None, dest="id_name", metavar="NAME",
                     help="A project agent's id name, once the owner gave it another id than its "
                          "name gives: `project:<group>:<member>`. An empty value clears it.")
+    st.add_argument("--description", default=None, metavar="TEXT",
+                    help="The line the agent registers with on Autocode: about five words that say "
+                         f"what it does ({ar.DESCRIPTION_MAX_CHARS} characters at most). An empty "
+                         "value clears it.")
     it = sub.add_parser("interest", parents=[common],
                         help="An agent's interests: what the update cycle should tell it about.")
     it.add_argument("agent", help="`<role>` or `project:<slug>`.")
@@ -1249,7 +1315,8 @@ def main(argv: list[str] | None = None) -> int:
             row = set_row(workspace, args.agent, framework=args.framework, now=args.now, **given)
             print(f"{args.agent}: status {row.get('status')}, host {row.get('host') or '-'}"
                   + (f", id {ar.row_id(ar.id_prefix(workspace), args.agent, row)}"
-                     if row.get("id_name") else ""))
+                     if row.get("id_name") else "")
+                  + (f", description \"{row['description']}\"" if row.get("description") else ""))
             return 0
         if args.command == "revoke":
             for name in change_grants(workspace, args.agent, wake=args.wake, action="revoke", now=args.now):

@@ -12,6 +12,7 @@ import ast
 import datetime as dt
 import json
 import re
+import shlex
 import shutil
 import subprocess
 from pathlib import Path
@@ -108,6 +109,23 @@ def test_start_prompts_of_the_lead_a_project_agent_and_a_dev_twin(initialized_wo
         assert "rules/framework-changes.md" in twin and "Set no wake. A dev twin wakes on a message." in twin
     with pytest.raises(ar.AgentError, match="no role named 'ghost'"):
         ac.start_prompt(ws, ac.FRAMEWORK, "ghost")
+
+
+def test_the_start_prompt_registers_with_the_description_on_the_row(initialized_workspace: Path) -> None:
+    ws = initialized_workspace
+    ag.set_row(ws, "project:kitchen")
+    first = ac.start_prompt(ws, ac.FRAMEWORK, "project:kitchen")
+    assert 'action `register`; description: "Project: kitchen").' in first, (
+        "a row with no description: a short form from the project")
+    ag.set_row(ws, "project:kitchen", description="Kitchen bids, permit, schedule")
+    assert 'action `register`; description: "Kitchen bids, permit, schedule").' in ac.start_prompt(
+        ws, ac.FRAMEWORK, "project:kitchen")
+    role = next(r for r in ar.collect(ac.FRAMEWORK, ws)[0] if r.name == "updater")
+    assert f'description: "{role.description[:160]}")' in ac.start_prompt(ws, ac.FRAMEWORK, "updater")
+    ag.set_row(ws, "updater", description="Fetches mail and bank feeds")
+    assert 'description: "Fetches mail and bank feeds").' in ac.start_prompt(ws, ac.FRAMEWORK, "updater")
+    assert f'description: "{role.description[:160]}")' in ac.start_prompt(ws, ac.FRAMEWORK, "updater:dev"), (
+        "the dev twin keeps the role's line")
 
 
 # -------------------------------------------------------------------- start
@@ -232,6 +250,167 @@ def test_status_sets_the_roster_against_what_is_registered(initialized_workspace
     assert rows["sa:superagent"]["note"] == "registered, and the row says `off`"
     assert rows["sa:superagent:dev"]["note"] == "" and rows["sa:bookkeeper"]["note"] == ""
     assert rows["sa:project:ghost"]["note"] == "registered, with no registry row"
+
+
+def _described(ws: Path) -> None:
+    ag.set_row(ws, "project:kitchen", status="dormant", description="Kitchen bids, permit, schedule")
+    ag.set_row(ws, "project:garden", status="dormant", description="Garden beds and irrigation")
+    ag.set_row(ws, "project:attic", status="dormant")
+    ag.set_row(ws, "project:shed", status="retired")
+    ag.set_row(ws, "updater", status="active")
+    ag.grant(ws, "project:kitchen", wake="permit", trigger="every 1d until 2027-03-01",
+             purpose="look at the permit portal", approval="daily until March 1")
+
+
+def test_describe_in_the_owners_shell_names_each_description_that_differs(
+        initialized_workspace: Path, fake: Fake, capsys: pytest.CaptureFixture[str]) -> None:
+    ws = initialized_workspace
+    _described(ws)
+    fake.answers["autocode agents"] = (0, json.dumps([
+        {"id": "sa:project:kitchen", "description": "One agent for one Project: keeps its charter",
+         "session": "ses_k1", "status": "idle"},
+        {"id": "sa:project:garden", "description": "Garden beds and irrigation", "session": "ses_g1"},
+        {"id": "sa:updater", "description": "anything", "session": "ses_u1"},
+    ]), "")
+    rows = {r["name"]: r for r in ac.describe(ws, ac.FRAMEWORK)}
+    assert fake.calls[-1]["cmd"] == ["autocode", "agents", "sa:*", "--json"]
+    assert sorted(rows) == ["project:attic", "project:garden", "project:kitchen"], (
+        "the agents whose description is theirs (a row that carries one, and every project agent) "
+        "and that a session holds; an agent that ended is listed only when it is named")
+    assert [r["state"] for r in ac.describe(ws, ac.FRAMEWORK, "project:shed")] == ["not registered"]
+    assert rows["project:garden"]["state"] == "same" and "command" not in rows["project:garden"]
+    assert (rows["project:attic"]["state"], rows["project:attic"]["wanted"]) == ("not registered", "Project: attic")
+    assert rows["project:kitchen"]["state"] == "differs"
+    assert rows["project:kitchen"]["command"] == (
+        "autocode agents rm sa:project:kitchen && autocode agents register sa:project:kitchen "
+        "--session ses_k1 --description 'Kitchen bids, permit, schedule'"), (
+        "unregister, then register on the same session: Autocode keeps a registered description")
+    assert ac.main(["describe", "--workspace", str(ws)]) == 1, "something is left to do"
+    out = capsys.readouterr().out
+    assert ('sa:project:kitchen  registered as "One agent for one Project: keeps its charter"; its row gives '
+            '"Kitchen bids, permit, schedule"') in out
+    assert "  the owner's shell: autocode agents rm sa:project:kitchen && autocode agents register " in out
+    assert "An agent never unregisters itself." in out
+    assert ac.main(["describe", "project:garden", "--workspace", str(ws)]) == 0
+    assert capsys.readouterr().out == 'sa:project:garden  "Garden beds and irrigation"\n'
+    assert ac.main(["describe", "updater", "--workspace", str(ws)]) == 2
+    assert "is no agent with a description of its own" in capsys.readouterr().err
+    assert not any(c["cmd"][1:3] in (["agents", "rm"], ["agents", "register"]) for c in fake.calls), (
+        "without --apply it only reads")
+    line = ac.owner_command("sa:x", "ses_1", "it's short")
+    assert [shlex.split(part) for part in line.split(" && ")] == [
+        ["autocode", "agents", "rm", "sa:x"],
+        ["autocode", "agents", "register", "sa:x", "--session", "ses_1", "--description", "it's short"]]
+    assert "<its session id>" in ac.owner_command("sa:x", None, "short")
+
+
+def _owners_shell(fake: Fake, listed: list[dict[str, Any]], *, fail: str | None = None) -> Any:
+    """Stands in for the owner's shell: lists `listed`; `fail` names the `agents` action that is refused."""
+    def run(cmd: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
+        fake.calls.append({"cmd": cmd})
+        if cmd[1] == "agents" and cmd[2] in ("rm", "register"):
+            code = 1 if cmd[2] == fail else 0
+            return subprocess.CompletedProcess(cmd, code, "", "error: refused" if code else "")
+        if cmd[1] == "send":
+            return subprocess.CompletedProcess(cmd, 1 if fail == "send" else 0, "", "")
+        return subprocess.CompletedProcess(cmd, 0, json.dumps(listed), "")
+    return run
+
+
+def test_describe_apply_renews_the_registration_and_tells_the_agent(
+        initialized_workspace: Path, fake: Fake, capsys: pytest.CaptureFixture[str],
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    ws = initialized_workspace
+    _described(ws)
+    ag.set_row(ws, "project:attic", status="dormant", description="Attic insulation quotes")
+    listed = [{"id": "sa:project:kitchen", "description": "old", "session": "ses_k1", "status": "idle"},
+              {"id": "sa:project:garden", "description": "old", "session": None, "status": "idle"},
+              {"id": "sa:project:attic", "description": "old", "session": "ses_a1", "status": "working"}]
+    monkeypatch.setattr(ac, "_run", _owners_shell(fake, listed))
+    rows = {r["name"]: r for r in ac.describe(ws, ac.FRAMEWORK, apply=True)}
+    changed = [c["cmd"] for c in fake.calls if c["cmd"][1] != "agents" or c["cmd"][2] in ("rm", "register")]
+    assert [c[:4] for c in changed] == [
+        ["autocode", "agents", "rm", "sa:project:kitchen"],
+        ["autocode", "agents", "register", "sa:project:kitchen"],
+        ["autocode", "send", "sa:project:kitchen", changed[2][3]]], (
+        "argument lists, no shell; an agent with no session and one that is working are not touched")
+    assert changed[1][4:] == ["--session", "ses_k1", "--description", "Kitchen bids, permit, schedule"]
+    message = changed[2][3]
+    assert changed[2][4:] == ["--subject", ac.RENEWED_SUBJECT]
+    assert 'show on Autocode as "Kitchen bids, permit, schedule"' in message
+    assert "removed your wakes and jobs and released your locks" in message
+    assert ("name `permit`; trigger `every 1d until 2027-03-01`; check `sh superagent/tools/wake_check.sh "
+            "project:kitchen --wake permit`") in message, "the granted wake, as the start prompt names it"
+    assert rows["project:kitchen"]["applied"] is True and rows["project:kitchen"]["told"] is True
+    assert rows["project:garden"]["applied"] is False and "no session" in rows["project:garden"]["error"]
+    assert rows["project:attic"]["applied"] is False and "it is working" in rows["project:attic"]["error"]
+    assert not ac.describe_open(rows["project:kitchen"]) and ac.describe_open(rows["project:attic"])
+    assert "No periodic wake is granted to you, so set none." in ac.renewed_text(
+        ws, ac.FRAMEWORK, "project:garden", "Garden beds and irrigation")
+    # the command line: what was done, and exit 1 while something is left
+    assert ac.main(["describe", "--apply", "--workspace", str(ws)]) == 1
+    out = capsys.readouterr().out
+    assert 'sa:project:kitchen  now "Kitchen bids, permit, schedule" (was "old")' in out
+    assert "  it was told to set its wakes again" in out
+    assert "  not applied: it is working: run this again when it is idle" in out
+    listed[:] = [{"id": "sa:project:kitchen", "description": "old", "session": "ses_k1", "status": "idle"}]
+    assert ac.main(["describe", "project:kitchen", "--apply", "--workspace", str(ws)]) == 0
+
+
+def test_describe_apply_says_so_when_a_step_is_refused(
+        initialized_workspace: Path, fake: Fake, capsys: pytest.CaptureFixture[str],
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    ws = initialized_workspace
+    _described(ws)
+    listed = [{"id": "sa:project:kitchen", "description": "old", "session": "ses_k1", "status": "idle"}]
+    # the id cannot be removed: nothing else is tried
+    monkeypatch.setattr(ac, "_run", _owners_shell(fake, listed, fail="rm"))
+    row = ac.describe(ws, ac.FRAMEWORK, "project:kitchen", apply=True)[0]
+    assert (row["applied"], row["error"], row.get("unregistered")) == (False, "error: refused", None)
+    assert [c["cmd"][2] for c in fake.calls if c["cmd"][1] == "agents"] == ["sa:*", "rm"]
+    # removed, and not registered again: said loudly, with the line that mends it
+    fake.calls.clear()
+    monkeypatch.setattr(ac, "_run", _owners_shell(fake, listed, fail="register"))
+    assert ac.main(["describe", "project:kitchen", "--apply", "--workspace", str(ws)]) == 1
+    out = capsys.readouterr().out
+    assert ("  IT IS UNREGISTERED NOW (error: refused). The owner's shell: autocode agents register "
+            "sa:project:kitchen --session ses_k1 --description 'Kitchen bids, permit, schedule'") in out
+    assert not any(c["cmd"][1] == "send" for c in fake.calls)
+    # renewed, and the message could not be sent
+    monkeypatch.setattr(ac, "_run", _owners_shell(fake, listed, fail="send"))
+    assert ac.main(["describe", "project:kitchen", "--apply", "--workspace", str(ws)]) == 1
+    assert "IT COULD NOT BE TOLD" in capsys.readouterr().out
+
+
+def test_describe_in_an_agents_shell_sees_that_agent_only(
+        initialized_workspace: Path, fake: Fake, capsys: pytest.CaptureFixture[str]) -> None:
+    ws = initialized_workspace
+    _described(ws)
+    fake.answers["autocode agents"] = (2, "", "in an agent's shell the CLI has only me, fire and send")
+    fake.answers["autocode me"] = (0, json.dumps({
+        "registered": True, "session": "ses_k1",
+        "agent": {"id": "sa:project:kitchen", "description": "old label", "status": "working"}}), "")
+    rows = ac.describe(ws, ac.FRAMEWORK)
+    assert [(r["name"], r["state"], r["session"]) for r in rows] == [("project:kitchen", "differs", "ses_k1")]
+    assert rows[0]["command"].startswith("autocode agents rm sa:project:kitchen && autocode agents register ")
+    assert ac.main(["describe", "--workspace", str(ws)]) == 1
+    assert "Hand the owner the line" in capsys.readouterr().out
+    # it cannot see another agent, and it cannot apply
+    assert ac.main(["describe", "project:garden", "--workspace", str(ws)]) == 3
+    assert "the others need the owner's shell" in capsys.readouterr().err
+    assert ac.main(["describe", "--apply", "--workspace", str(ws)]) == 3
+    assert "needs the owner's shell" in capsys.readouterr().err
+    assert not any(c["cmd"][1:3] in (["agents", "rm"], ["agents", "register"]) for c in fake.calls)
+    # a shell that is nobody's
+    fake.answers["autocode me"] = (0, json.dumps({"registered": False}), "")
+    assert ac.main(["describe", "--workspace", str(ws)]) == 3
+    assert "no registered agent's and not the owner's" in capsys.readouterr().err
+    # the description on Autocode is the row's already
+    fake.answers["autocode me"] = (0, json.dumps({
+        "registered": True, "agent": {"id": "sa:project:kitchen", "session": "ses_k1",
+                                      "description": "Kitchen bids, permit, schedule"}}), "")
+    assert ac.main(["describe", "--workspace", str(ws)]) == 0
+    assert capsys.readouterr().out == 'sa:project:kitchen  "Kitchen bids, permit, schedule"\n'
 
 
 def test_me_settings_and_lock_names(initialized_workspace: Path, fake: Fake,

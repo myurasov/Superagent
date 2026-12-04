@@ -279,11 +279,12 @@ def test_agents_registry_template_shape(framework_dir: Path) -> None:
     data = yaml.safe_load(path.read_text())
     assert set(data) == {"schema_version", "last_updated", "agents"}
     (row,) = data["agents"]
-    assert set(row) == {"name", "role", "handle", "project", "id_name", "host", "model", "variant",
-                        "daily_usd", "wakes", "interests", "status", "notes", "provenance"}
+    assert set(row) == {"name", "role", "handle", "project", "id_name", "description", "host", "model",
+                        "variant", "daily_usd", "wakes", "interests", "status", "notes", "provenance"}
     assert row["name"] == "" and row["status"] == "off" and row["wakes"] == []
     assert row["interests"] == [], "an agent keeps no interest until it writes one"
     assert "id" not in row and row["id_name"] is None, "an id is built from the prefix and a name"
+    assert row["description"] is None, "a row with no description registers with a short form"
 
 
 def test_config_template_declares_outbox_drafts_stale_days(framework_dir: Path) -> None:

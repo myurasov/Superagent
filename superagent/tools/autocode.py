@@ -54,6 +54,20 @@ tool works with Autocode off.
                      wake, a trigger that differs. Needs the owner's shell.
   status             The roster against what is registered. Needs the owner's
                      shell.
+  describe [<agent>] [--apply]
+                     The description each agent shows under on Autocode against
+                     the one its registry row gives (`agents set <agent>
+                     --description`; a project agent with none: a short form
+                     from its Project's name), with the owner's shell line for
+                     each that differs. Autocode keeps the description a
+                     session registered with, so that line unregisters the id
+                     and registers it again on the same session: the session
+                     and its spend history stay; its wakes, jobs and locks
+                     are removed. In the owner's shell it sees every such
+                     agent, and `--apply` does this for each idle agent that
+                     differs and tells it to set its wakes again. In an
+                     agent's own shell it sees that agent only, and prints
+                     the line to hand to the owner.
   settings           Print optional Autocode settings lines for this prefix
                      (hardening; nothing needs them). It sets nothing: only
                      the owner sets Autocode settings.
@@ -77,9 +91,13 @@ Who can run what. In an agent's own shell the `autocode` command only sends
 messages, fires wakes and says who it is; listing agents and wakes is the
 owner's (the server's machine, in a terminal). `wakes` and `status` say so
 when they are refused. An agent audits its own wakes with its Autocode tool.
+No agent can change the description it registered with: the owner's shell
+unregisters its id and registers it again on its session with the new line
+(`describe`).
 
 Exit codes: 0 ok (`me`: registered); 1 a runtime problem (`me`: not
-registered; a message that could not be sent; `wakes`: something differs);
+registered; a message that could not be sent; `wakes`: something differs;
+`describe`: a description differs and was not renewed);
 2 usage error (unknown agent, Autocode mode off); 3 the `autocode` or
 `opencode` command is missing, or refused this shell.
 
@@ -99,6 +117,7 @@ import datetime as dt
 import json
 import os
 import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -268,6 +287,7 @@ def _agent(workspace: Path, framework: Path, name: str, *, dev: bool = False) ->
         "grants": [] if dev else [g for g in (row or {}).get("grants", [])
                                   if g.get("status", "active") == "active"],
         "lead_id": ar.agent_id(data["prefix"], (ar.lead(roles) or role).name),
+        "description": agents.registration_description(workspace, role, name, stored_row, dev=dev),
     }
 
 
@@ -300,6 +320,13 @@ def wake_text(info: dict[str, Any], grant: dict[str, Any]) -> str:
            "Do that, then park."
 
 
+def _grant_lines(info: dict[str, Any]) -> list[str]:
+    """One line per granted wake: what the agent sets (the start prompt, a renewed registration)."""
+    return [f"   - name `{grant['name']}`; trigger `{grant['trigger']}`; check "
+            f"`{check_command(info['name'], grant)}`; text: \"{wake_text(info, grant)}\""
+            for grant in info["grants"]]
+
+
 def start_prompt(workspace: Path, framework: Path, name: str, *, dev: bool = False) -> str:
     """The prompt a new session is started with: who it is, what to read, which wakes to set."""
     info = _agent(workspace, framework, name, dev=dev)
@@ -309,7 +336,7 @@ def start_prompt(workspace: Path, framework: Path, name: str, *, dev: bool = Fal
         "registered with Autocode. Do these steps in order and nothing else.",
         "",
         f"1. Register with Autocode under exactly this id: `{info['id']}` (tool `autocode_me`, "
-        f"action `register`; description: \"{role.description[:160]}\"). If the answer is "
+        f"action `register`; description: \"{info['description']}\"). If the answer is "
         "`id_taken`, another session holds the id: say so, stop, and do nothing else. Never "
         "register under another id.",
         f"2. Read `{RULE_REL}` and follow it from now on.",
@@ -331,9 +358,7 @@ def start_prompt(workspace: Path, framework: Path, name: str, *, dev: bool = Fal
         if info["grants"]:
             lines.append("4. Set exactly these wakes (tool `autocode_wake`, action `set`), and no "
                          "other periodic wake:")
-            for grant in info["grants"]:
-                lines.append(f"   - name `{grant['name']}`; trigger `{grant['trigger']}`; check "
-                             f"`{check_command(info['name'], grant)}`; text: \"{wake_text(info, grant)}\"")
+            lines.extend(_grant_lines(info))
         else:
             lines.append("4. Set no wake: none is granted to you. You wake on a message.")
     step = 5
@@ -1090,6 +1115,145 @@ def audit_wakes(workspace: Path, framework: Path, name: str | None = None) -> li
     return findings
 
 
+def _renew_args(agent_id: str, session: str | None, text: str) -> tuple[list[str], list[str]]:
+    """The two owner's commands that renew a registration, as argument lists without the binary."""
+    return (["agents", "rm", agent_id],
+            ["agents", "register", agent_id, "--session", session or "<its session id>",
+             "--description", text])
+
+
+def owner_command(agent_id: str, session: str | None, text: str) -> str:
+    """The owner's shell line that gives a registered agent another description.
+
+    Autocode keeps the description a session registered with, for the
+    agent's own tool and for the owner's shell alike. So the id is
+    unregistered and registered again on the same session: the session, its
+    context and its spend history stay, and the agent's wakes, jobs and
+    locks are removed.
+    """
+    binary = _binary("autocode")
+    return " && ".join(shlex.join([binary, *args]) for args in _renew_args(agent_id, session, text))
+
+
+def renewed_text(workspace: Path, framework: Path, name: str, text: str) -> str:
+    """What an agent is told once its registration was renewed with another description."""
+    info = _agent(workspace, framework, name)
+    lines = [f"Your registration was renewed from the owner's shell, so that you show on Autocode as "
+             f"\"{text}\". Your session, its context and your spend history stay. Unregistering "
+             "removed your wakes and jobs and released your locks."]
+    if info["grants"]:
+        lines.append("Set exactly these wakes again (tool `autocode_wake`, action `set`), and no "
+                     "other periodic wake:")
+        lines.extend(_grant_lines(info))
+    else:
+        lines.append("No periodic wake is granted to you, so set none.")
+    lines.append("Set a one-time wake, a job or a lock again only when your work still needs it. "
+                 "Then go idle.")
+    return "\n".join(lines)
+
+
+RENEWED_SUBJECT = "Your registration was renewed: set your wakes again"
+
+
+def _last_line(result: subprocess.CompletedProcess[str]) -> str:
+    tail = (result.stderr or result.stdout).strip().splitlines()[-1:] or ["no output"]
+    return tail[0][:200]
+
+
+def describe(workspace: Path, framework: Path, name: str | None = None, *, apply: bool = False
+             ) -> list[dict[str, Any]]:
+    """Descriptions on Autocode against the ones the registry rows give; one row per agent.
+
+    It looks at the agents whose description is theirs: a row that carries
+    one, and every project agent (`agents.registration_description`). In the
+    owner's shell it sees each of them, or the one named. In an agent's own
+    shell the owner's commands are refused, and it sees that agent only.
+
+    A row has `id`, `name`, `wanted`, `registered` (None: not registered),
+    `session`, `status` (the session's: `idle`, `working`), `state` (`same`,
+    `differs`, `not registered`) and, when it differs, `command`
+    (`owner_command`).
+
+    With `apply`, which needs the owner's shell, the registration of each
+    agent that differs is renewed: its id is unregistered and registered
+    again on its session with the row's line, and the agent is told to set
+    its granted wakes again (`renewed_text`). An agent that is working is
+    left for a later run. The row then has `applied`; `told` when applied;
+    `error` when not; and `unregistered` when the id was removed and could
+    not be registered again, which the owner must mend with `command`.
+    """
+    data = agents.roster(workspace, framework)
+    theirs = [a for a in data["agents"] if a.get("row_description") or a["kind"] == "project"]
+    if name is not None:
+        theirs = [a for a in theirs if a["name"] == name]
+        if not theirs:
+            raise ar.AgentError(f"`{name}` is no agent with a description of its own (a row that "
+                                "carries one, or a project agent)")
+    try:
+        listed = _owner_json(["agents", f"{data['prefix']}:*"])
+        live = {str(a.get("id")): a for a in listed if isinstance(a, dict)} if isinstance(listed, list) else {}
+    except Unavailable:
+        if apply:
+            raise
+        try:
+            mine = json.loads(_autocode(["me", "--json"]).stdout or "null")
+        except ValueError:
+            mine = None
+        agent = mine.get("agent") if isinstance(mine, dict) and mine.get("registered") else None
+        if not isinstance(agent, dict) or not agent.get("id"):
+            raise Unavailable("this shell is no registered agent's and not the owner's: run it in the "
+                              "session of the agent, or in a terminal on the Autocode server's "
+                              "machine") from None
+        agent = {**agent, "session": agent.get("session") or mine.get("session")}
+        live = {str(agent["id"]): agent}
+        theirs = [a for a in theirs if a["id"] == agent["id"]]
+        if not theirs:
+            raise Unavailable(f"`{agent['id']}` sees only itself here, and it is not "
+                              + (f"`{name}`" if name else "an agent with a description of its own")
+                              + ": the others need the owner's shell") from None
+    if name is None:  # an agent that no session holds (off, retired) is listed only when it is named
+        theirs = [a for a in theirs if a["id"] in live or a["status"] in agents.REACHABLE]
+    rows: list[dict[str, Any]] = []
+    for agent in theirs:
+        seen = live.get(agent["id"])
+        row = {"id": agent["id"], "name": agent["name"], "wanted": agent["registers_as"],
+               "registered": None if seen is None else str(seen.get("description") or ""),
+               "session": (seen or {}).get("session"), "status": (seen or {}).get("status")}
+        if seen is None:
+            row["state"] = "not registered"
+        elif row["registered"] == row["wanted"]:
+            row["state"] = "same"
+        else:
+            row["state"] = "differs"
+            row["command"] = owner_command(row["id"], row["session"], row["wanted"])
+        rows.append(row)
+    if not apply:
+        return rows
+    for row in rows:
+        if row["state"] != "differs":
+            continue
+        if not row["session"]:
+            row.update(applied=False, error="Autocode names no session for it")
+            continue
+        if row["status"] == "working":
+            row.update(applied=False, error="it is working: run this again when it is idle")
+            continue
+        remove, register = _renew_args(row["id"], str(row["session"]), row["wanted"])
+        result = _autocode(remove)
+        if result.returncode != 0:
+            row.update(applied=False, error=_last_line(result))
+            continue
+        result = _autocode(register)
+        if result.returncode != 0:
+            row.update(applied=False, unregistered=True, error=_last_line(result),
+                       command=shlex.join([_binary("autocode"), *register]))
+            continue
+        told = _autocode(["send", row["id"], renewed_text(workspace, framework, row["name"], row["wanted"]),
+                          "--subject", RENEWED_SUBJECT])
+        row.update(applied=True, told=told.returncode == 0)
+    return rows
+
+
 def _is_periodic(trigger: str) -> bool:
     """`every`, `cron` and `idle` wakes repeat; `in`, `at` and `fire-only` do not."""
     return trigger.strip().lower().startswith(("every", "cron", "idle"))
@@ -1116,6 +1280,42 @@ def status(workspace: Path, framework: Path) -> list[dict[str, Any]]:
                      "machine": live.get("machine"),
                      "note": "" if agent_id.endswith(":dev") else "registered, with no registry row"})
     return rows
+
+
+def describe_open(row: dict[str, Any]) -> bool:
+    """Is something left to do for this row of `describe`?"""
+    return row["state"] == "differs" and not (row.get("applied") and row.get("told"))
+
+
+def describe_lines(rows: list[dict[str, Any]]) -> list[str]:
+    """`describe` as text: one line per agent, and under it what is left to do."""
+    lines: list[str] = []
+    for row in rows:
+        if row["state"] == "not registered":
+            lines.append(f"{row['id']}  not registered; it starts as \"{row['wanted']}\"")
+        elif row["state"] == "same":
+            lines.append(f"{row['id']}  \"{row['wanted']}\"")
+        elif row.get("applied"):
+            lines.append(f"{row['id']}  now \"{row['wanted']}\" (was \"{row['registered']}\")")
+            lines.append("  it was told to set its wakes again" if row.get("told") else
+                         "  IT COULD NOT BE TOLD: write to it that its wakes, jobs and locks were "
+                         f"removed (`autocode prompt {row['name']}` names its granted wakes)")
+        else:
+            lines.append(f"{row['id']}  registered as \"{row['registered']}\"; its row gives \"{row['wanted']}\"")
+            if row.get("unregistered"):
+                lines.append(f"  IT IS UNREGISTERED NOW ({row['error']}). The owner's shell: {row['command']}")
+            else:
+                if "error" in row:
+                    lines.append(f"  not applied: {row['error']}")
+                lines.append(f"  the owner's shell: {row['command']}")
+    if any(row["state"] == "differs" and "applied" not in row for row in rows):
+        lines.append("Autocode keeps the description a session registered with. The owner's shell "
+                     "unregisters the id and registers it again on the same session: the session and "
+                     "its spend history stay, and the agent's wakes, jobs and locks are removed. Hand "
+                     "the owner the line, or have him run this command with `--apply` in a terminal "
+                     "on the Autocode server's machine; `--apply` also tells each agent to set its "
+                     "wakes again. An agent never unregisters itself.")
+    return lines
 
 
 def settings_lines(workspace: Path, framework: Path) -> list[str]:
@@ -1211,6 +1411,14 @@ def build_parser() -> argparse.ArgumentParser:
     wk.add_argument("--json", action="store_true")
     st = sub.add_parser("status", parents=[common], help="The roster against what is registered.")
     st.add_argument("--json", action="store_true")
+    ds = sub.add_parser("describe", parents=[common],
+                        help="Descriptions on Autocode against the registry rows, and the owner's "
+                             "command for each that differs.")
+    ds.add_argument("agent", nargs="?", default=None)
+    ds.add_argument("--apply", action="store_true",
+                    help="The owner's shell: renew the registration of each idle agent that differs, "
+                         "and tell it to set its wakes again.")
+    ds.add_argument("--json", action="store_true")
     sub.add_parser("settings", parents=[common], help="Print the owner-side settings lines.")
     an = sub.add_parser("answer", parents=[common],
                         help="Record the owner's answer on an ask and tell the agent that asked.")
@@ -1282,6 +1490,14 @@ def main(argv: list[str] | None = None) -> int:
                 for row in rows:
                     print(f"{row['id']}  row {row['row'] or '-'}  registered {row['registered'] or '-'}"
                           f"  {row['machine'] or row['host'] or '-'}" + (f"  !! {row['note']}" if row["note"] else ""))
+        elif args.command == "describe":
+            rows = describe(workspace, fw, args.agent, apply=args.apply)
+            if args.json:
+                print(json.dumps(rows, indent=2))
+            else:
+                for line in describe_lines(rows):
+                    print(line)
+            return 1 if any(describe_open(row) for row in rows) else 0
         elif args.command == "settings":
             for line in settings_lines(workspace, fw):
                 print(line)

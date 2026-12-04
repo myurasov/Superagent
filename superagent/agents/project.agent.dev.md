@@ -61,6 +61,7 @@ The notes of the agent that develops and maintains `project.agent.md`. The runni
 
 ## Changelog
 
+- 0.37.0 — a registry row may carry `description`, the line of about five words the agent registers with on Autocode; a project agent with none registers as `Project: <name>`. `add-agent` asks for it and the agent keeps it true. Autocode keeps the description a session registered with, so for a session that already runs `autocode describe` prints the owner's shell line that unregisters the id and registers it again on the same session, and `--apply` runs it and tells the agent to set its granted wakes again (the owner's request; tested on one project agent 2026-12-03: the session and the spend history stay).
 - 0.34.1 — the park routine has no compaction step: the agent writes its state and goes idle, and its session is compacted only when the owner says compact or park, on a `Park`, and by the runtime at its limit (the owner's request).
 - 0.34.0 — the agent of a parent project records the owner's answers to its sub-projects' asks, when he gives them in its session (`autocode answer`; any other agent is refused) (the owner's request).
 - 0.34.0 — only the first start writes the role's interests onto the row; a later start leaves the row as it is, so an interest the agent or the owner dropped stays dropped (the owner's request).

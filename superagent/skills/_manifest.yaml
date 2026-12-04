@@ -1,5 +1,5 @@
 schema_version: 1
-generated_at: '2026-12-02T15:54:11-08:00'
+generated_at: '2026-12-03T23:12:53-08:00'
 skill_count: 42
 skills:
 - name: superagent-ad-hoc-task
@@ -43,10 +43,10 @@ skills:
   mcp_optional: []
   cli_required: []
   cli_optional: []
-  lines: 152
+  lines: 153
   h2_steps: 7
   h3_subsections: 4
-  typical_token_cost: 1795
+  typical_token_cost: 1873
   typical_files_read:
   - _memory/agents.yaml
   - _memory/projects-index.yaml
@@ -204,10 +204,10 @@ skills:
   mcp_optional: []
   cli_required: []
   cli_optional: []
-  lines: 184
+  lines: 192
   h2_steps: 5
   h3_subsections: 9
-  typical_token_cost: 3473
+  typical_token_cost: 3800
   typical_files_read:
   - _memory/agents.yaml
   - _memory/config.yaml
