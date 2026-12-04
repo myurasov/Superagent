@@ -5,7 +5,7 @@
 #
 # Citation form: `migrations/<to_version>.md`.
 schema_version: 1
-generated_at: '2026-12-02T23:54:01+00:00'
+generated_at: '2026-12-04T13:32:29+00:00'
 migrations:
 - to_version: 0.2.0
   from_version: 0.1.0
@@ -276,3 +276,11 @@ migrations:
   revertible: true
   estimated_duration: <1 minute on a workspace that is lowercase already; two runs
     with a sync between them otherwise
+- to_version: 0.37.0
+  from_version: 0.36.0
+  file: 0.37.0.md
+  title: 'A short description on each agent''s registry row, used at registration:
+    no workspace data to convert'
+  breaking: false
+  revertible: true
+  estimated_duration: <1 minute
